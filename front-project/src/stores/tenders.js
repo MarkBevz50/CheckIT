@@ -127,7 +127,7 @@ export const useTendersStore = defineStore('tenders', () => {
         params: { tender_id: tenderId, stores: stores.join(',') },
       })
       if (data?.risk_details) {
-        riskCache.value[tenderId] = data.risk_details
+        riskCache.value[tenderId] = { ...data.risk_details, documentation_findings: data.documentation_findings || [] }
       }
       return data
     } catch (err) {

@@ -214,57 +214,18 @@
                   {{ riskLabel }}
                 </h3>
                 <div class="risk-score__sub num">
-                  Ціна: <strong>{{ riskResult.price_risk_score }}</strong>/50 ·
-                  Вимоги: <strong>{{ riskResult.discriminatory_risk_score }}</strong>/50
+                  Ціна: <strong>{{ riskResult.price_risk_score }}</strong>/50
+                  <template v-if="riskResult.documentation_findings_in_score">
+                    · Вимоги: <strong>{{ riskResult.discriminatory_risk_score }}</strong>/50
+                  </template>
                 </div>
               </div>
             </div>
 
-            <!-- Aggregate budget vs market summary (when per-item prices missing) -->
-            <div
+            <AggregateRisk
               v-if="riskResult.breakdown?.aggregate_risk"
-              :class="['agg-risk', `agg-risk--${riskResult.breakdown.aggregate_risk.risk_level}`]"
-            >
-              <div class="agg-risk__head">
-                <AppIcon name="bar" :size="16" />
-                <span class="agg-risk__title">Сумарний бюджет vs ринок</span>
-                <AppBadge :variant="riskBadgeVariant(riskResult.breakdown.aggregate_risk.risk_level)">
-                  {{ riskLevelLabel(riskResult.breakdown.aggregate_risk.risk_level) }}
-                </AppBadge>
-              </div>
-              <div class="agg-risk__metrics">
-                <div class="agg-risk__metric">
-                  <span class="agg-risk__label">Тендерний бюджет</span>
-                  <span class="agg-risk__value num">
-                    {{ formatPrice(riskResult.breakdown.aggregate_risk.tender_total) }} ₴
-                  </span>
-                </div>
-                <div class="agg-risk__metric">
-                  <span class="agg-risk__label">Сумарна ринкова оцінка</span>
-                  <span class="agg-risk__value num">
-                    {{ formatPrice(riskResult.breakdown.aggregate_risk.market_total) }} ₴
-                  </span>
-                </div>
-                <div class="agg-risk__metric">
-                  <span class="agg-risk__label">Відхилення</span>
-                  <span :class="[
-                    'agg-risk__value num',
-                    riskResult.breakdown.aggregate_risk.deviation_pct > 0 ? 'price-higher' : 'price-lower',
-                  ]">
-                    {{ riskResult.breakdown.aggregate_risk.deviation_pct >= 0 ? '+' : '' }}{{ riskResult.breakdown.aggregate_risk.deviation_pct }}%
-                  </span>
-                </div>
-              </div>
-              <p class="agg-risk__reason">
-                {{ riskResult.breakdown.aggregate_risk.reason }}
-                <span class="agg-risk__coverage num">
-                  Покриття:
-                  {{ riskResult.breakdown.aggregate_risk.items_with_estimate }}/{{ riskResult.breakdown.aggregate_risk.items_total }}
-                  позицій
-                  ({{ riskResult.breakdown.aggregate_risk.coverage_pct }}%)
-                </span>
-              </p>
-            </div>
+              :aggregate="riskResult.breakdown.aggregate_risk"
+            />
 
             <ul class="risk-list">
               <li
@@ -290,26 +251,9 @@
                   </div>
                 </div>
               </li>
-              <li
-                v-for="(dr, idx) in (riskResult.breakdown?.discriminatory_analysis?.discriminatory_requirements || [])"
-                :key="'dr-' + idx"
-                class="risk-item"
-              >
-                <span :class="['risk-item__icon', `risk-${dr.severity}`]">
-                  <AppIcon name="alert" :size="14" />
-                </span>
-                <div class="risk-item__body">
-                  <div class="risk-item__head">
-                    <span class="risk-item__name">{{ dr.type }}</span>
-                    <AppBadge :variant="riskBadgeVariant(dr.severity)">
-                      {{ riskLevelLabel(dr.severity) }}
-                    </AppBadge>
-                  </div>
-                  <blockquote v-if="dr.text" class="risk-item__quote">{{ dr.text }}</blockquote>
-                  <div v-if="dr.explanation" class="risk-item__desc">{{ dr.explanation }}</div>
-                </div>
-              </li>
             </ul>
+
+            <DocumentationFindings :findings="riskResult.documentation_findings || []" />
           </div>
           <EmptyState
             v-else
@@ -361,6 +305,8 @@ import ProductTenderDetail from '@/components/tenders/details/ProductTenderDetai
 import ServiceTenderDetail from '@/components/tenders/details/ServiceTenderDetail.vue'
 import WorkTenderDetail from '@/components/tenders/details/WorkTenderDetail.vue'
 import PriceTrendChart from '@/components/tenders/PriceTrendChart.vue'
+import AggregateRisk from '@/components/tenders/AggregateRisk.vue'
+import DocumentationFindings from '@/components/tenders/DocumentationFindings.vue'
 
 const STATUS_LABELS = { active: 'Активний', closed: 'Завершений', cancelled: 'Скасований' }
 const STATUS_VARIANTS = { active: 'brand', closed: 'slate', cancelled: 'danger' }
@@ -370,6 +316,7 @@ const RISK_LABELS = {
   low: 'Низький ризик',
   excluded: 'Виключено',
   unknown: 'Немає даних',
+  insufficient_data: 'Недостатньо даних',
 }
 const RISK_BADGE = {
   high: 'danger',
@@ -377,6 +324,7 @@ const RISK_BADGE = {
   low: 'info',
   excluded: 'slate',
   unknown: 'slate',
+  insufficient_data: 'slate',
 }
 
 export default {
@@ -385,7 +333,7 @@ export default {
     AppButton, AppLoader, AppIcon, AppBadge, AppTabs, AppModal, StatCard, EmptyState,
     StoreSelector, TenderTypeBadge,
     ProductTenderDetail, ServiceTenderDetail, WorkTenderDetail,
-    PriceTrendChart,
+    PriceTrendChart, AggregateRisk, DocumentationFindings,
   },
   setup() {
     const route = useRoute()
@@ -486,7 +434,9 @@ export default {
       analyzingRisks.value = true
       try {
         const result = await store.analyzeRisks(Number(route.params.id), selectedStores.value)
-        if (result?.risk_details) riskResult.value = result.risk_details
+        if (result?.risk_details) {
+          riskResult.value = { ...result.risk_details, documentation_findings: result.documentation_findings || [] }
+        }
         activeTab.value = 'risks'
       } catch { /* error in store */ } finally {
         analyzingRisks.value = false
@@ -858,6 +808,7 @@ export default {
 .risk-score__orb.risk-high { color: var(--color-danger); background: var(--color-red-50); }
 .risk-score__orb.risk-medium { color: var(--color-warning); background: var(--color-warning-bg); }
 .risk-score__orb.risk-low { color: var(--color-primary); background: var(--color-green-50); }
+.risk-score__orb.risk-insufficient_data { color: var(--color-text-secondary); background: var(--color-bg-subtle); }
 
 .risk-score__orb small {
   margin-left: 4px;
@@ -916,81 +867,6 @@ export default {
   color: var(--color-text-secondary);
   background: var(--color-bg-subtle);
   border-color: var(--color-border);
-}
-
-/* Aggregate budget-vs-market block */
-.agg-risk {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  padding: var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.agg-risk--high { border-color: var(--color-red-100); background: var(--color-red-50); }
-.agg-risk--medium { border-color: var(--color-warning-border); background: var(--color-warning-bg); }
-.agg-risk--low { border-color: var(--color-green-100); background: var(--color-green-50); }
-
-[data-theme="dark"] .agg-risk--high { background: rgba(220, 38, 38, 0.10); }
-[data-theme="dark"] .agg-risk--medium { background: rgba(217, 119, 6, 0.10); }
-[data-theme="dark"] .agg-risk--low { background: rgba(16, 185, 129, 0.10); }
-
-.agg-risk__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-heading);
-}
-
-.agg-risk__title {
-  font-size: var(--text-md);
-  font-weight: var(--font-semibold);
-  flex: 1;
-}
-
-.agg-risk__metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--space-3);
-}
-
-.agg-risk__metric {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.agg-risk__label {
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  color: var(--color-text-secondary);
-}
-
-.agg-risk__value {
-  font-size: var(--text-xl);
-  font-weight: var(--font-semibold);
-  color: var(--color-heading);
-}
-
-.agg-risk__reason {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.55;
-}
-
-.agg-risk__coverage {
-  display: block;
-  margin-top: 4px;
-  font-size: var(--text-xs);
-  color: var(--color-text-tertiary);
 }
 
 .risk-item__body { flex: 1; min-width: 0; }

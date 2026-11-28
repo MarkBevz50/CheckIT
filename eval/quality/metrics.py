@@ -22,7 +22,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 POSITIVE = ("same", "analog")
 MIN_OBSERVATIONS = 3
-AGGREGATE_MIN_COVERAGE = 0.6  # the threshold that E1.10 puts into Settings; until then the report uses this value
+AGGREGATE_MIN_COVERAGE = 0.6  # equals Settings.aggregate_min_coverage (a test keeps them in sync)
 
 
 def _number(value) -> Optional[float]:
