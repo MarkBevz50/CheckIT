@@ -77,12 +77,12 @@
           <template #value>
             <div class="risk-value">
               <span :class="['risk-dot', `risk-${riskResult.risk_level}`]"></span>
-              {{ riskResult.risk_score }}/100
+              {{ riskScoreText(riskResult) }}
             </div>
           </template>
           <template #meta>
             <div class="risk-pips">
-              <span :class="['risk-pip', riskResult.risk_level !== 'low' ? `risk-${riskResult.risk_level}` : 'risk-low']"></span>
+              <span :class="['risk-pip', riskResult.risk_level === 'insufficient_data' ? 'risk-off' : (riskResult.risk_level !== 'low' ? `risk-${riskResult.risk_level}` : 'risk-low')]"></span>
               <span :class="['risk-pip', riskResult.risk_level === 'high' ? 'risk-high' : (riskResult.risk_level === 'medium' ? 'risk-medium' : 'risk-off')]"></span>
               <span :class="['risk-pip', riskResult.risk_level === 'high' ? 'risk-high' : 'risk-off']"></span>
             </div>
@@ -204,23 +204,7 @@
         <!-- Risks -->
         <section v-if="activeTab === 'risks'" class="panel">
           <div v-if="riskResult" class="risks">
-            <div class="risk-score">
-              <div :class="['risk-score__orb', `risk-${riskResult.risk_level}`]">
-                <span class="num">{{ riskResult.risk_score }}</span>
-                <small>/ 100</small>
-              </div>
-              <div>
-                <h3 class="risk-score__title">
-                  {{ riskLabel }}
-                </h3>
-                <div class="risk-score__sub num">
-                  Ціна: <strong>{{ riskResult.price_risk_score }}</strong>/50
-                  <template v-if="riskResult.documentation_findings_in_score">
-                    · Вимоги: <strong>{{ riskResult.discriminatory_risk_score }}</strong>/50
-                  </template>
-                </div>
-              </div>
-            </div>
+            <RiskScore :risk="riskResult" :label="riskLabel" />
 
             <AggregateRisk
               v-if="riskResult.breakdown?.aggregate_risk"
@@ -306,6 +290,8 @@ import ServiceTenderDetail from '@/components/tenders/details/ServiceTenderDetai
 import WorkTenderDetail from '@/components/tenders/details/WorkTenderDetail.vue'
 import PriceTrendChart from '@/components/tenders/PriceTrendChart.vue'
 import AggregateRisk from '@/components/tenders/AggregateRisk.vue'
+import RiskScore from '@/components/tenders/RiskScore.vue'
+import { riskScoreText } from '@/utils/risk'
 import DocumentationFindings from '@/components/tenders/DocumentationFindings.vue'
 
 const STATUS_LABELS = { active: 'Активний', closed: 'Завершений', cancelled: 'Скасований' }
@@ -333,7 +319,7 @@ export default {
     AppButton, AppLoader, AppIcon, AppBadge, AppTabs, AppModal, StatCard, EmptyState,
     StoreSelector, TenderTypeBadge,
     ProductTenderDetail, ServiceTenderDetail, WorkTenderDetail,
-    PriceTrendChart, AggregateRisk, DocumentationFindings,
+    PriceTrendChart, AggregateRisk, DocumentationFindings, RiskScore,
   },
   setup() {
     const route = useRoute()
@@ -373,6 +359,7 @@ export default {
       if (!riskResult.value) return null
       return riskResult.value.risk_level === 'high' ? 'danger'
         : riskResult.value.risk_level === 'medium' ? 'warn'
+        : riskResult.value.risk_level === 'insufficient_data' ? 'slate'
         : 'brand'
     })
 
@@ -467,7 +454,7 @@ export default {
       store, tender, showAnalysis, analyzing, analysisResults, selectedStores,
       availableStores, processedAnalysis, activeTab, computedTabs,
       priceHistory, loadingHistory, historyDays, loadPriceHistory,
-      riskResult, analyzingRisks, runRiskAnalysis,
+      riskResult, analyzingRisks, runRiskAnalysis, riskScoreText,
       runAnalysis, handleDelete, formatPrice, formatDate,
       statusLabel, statusVariant, riskLabel, riskVariant,
       riskLevelLabel, riskBadgeVariant,
@@ -781,51 +768,6 @@ export default {
 
 /* Risks */
 .risks { display: flex; flex-direction: column; gap: var(--space-5); }
-
-.risk-score {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.risk-score__orb {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-4xl);
-  font-weight: var(--font-semibold);
-  color: var(--color-heading);
-  font-variant-numeric: tabular-nums;
-}
-
-.risk-score__orb.risk-high { color: var(--color-danger); background: var(--color-red-50); }
-.risk-score__orb.risk-medium { color: var(--color-warning); background: var(--color-warning-bg); }
-.risk-score__orb.risk-low { color: var(--color-primary); background: var(--color-green-50); }
-.risk-score__orb.risk-insufficient_data { color: var(--color-text-secondary); background: var(--color-bg-subtle); }
-
-.risk-score__orb small {
-  margin-left: 4px;
-  font-size: var(--text-base);
-  color: var(--color-text-secondary);
-}
-
-.risk-score__title {
-  font-size: var(--text-lg);
-  font-weight: var(--font-semibold);
-}
-
-.risk-score__sub {
-  margin-top: 4px;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-}
 
 .risk-list {
   display: flex;
