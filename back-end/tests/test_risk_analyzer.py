@@ -91,41 +91,100 @@ def test_each_group_gets_its_own_result():
 
 
 # ---- calculate_aggregate_risk -----------------------------------------
+# Path "tender_prices": items carry tender prices. Path "market_only": none does, the budget is compared.
 
-@pytest.mark.parametrize("total", [None, 0, -1])
-def test_aggregate_needs_a_positive_budget(total):
-    assert calculate_aggregate_risk([group(quantity=2, market=[100.0])], total) is None
-
-
-def test_aggregate_needs_market_data():
-    assert calculate_aggregate_risk([group(quantity=2, market=[])], 1000.0) is None
+def test_aggregate_without_items_is_none():
+    assert calculate_aggregate_risk([], 1000.0) is None
     assert calculate_aggregate_risk([group(quantity=0, market=[100.0])], 1000.0) is None
 
 
 @pytest.mark.parametrize(
-    "budget, level",
-    [(1000.0, "low"), (1120.0, "low"), (1130.0, "medium"), (1250.0, "medium"), (1260.0, "high"), (700.0, "high")],
+    "tender_price, level",
+    [(100.0, "low"), (112.0, "low"), (113.0, "medium"), (125.0, "medium"), (126.0, "high"), (70.0, "high")],
 )
-def test_aggregate_thresholds(budget, level):
+def test_aggregate_thresholds_on_tender_prices(tender_price, level):
     # market total = median 100 * quantity 10 = 1000
-    result = calculate_aggregate_risk([group(quantity=10, market=[100.0])], budget)
+    result = calculate_aggregate_risk([group(price=tender_price, quantity=10, market=[100.0])], None)
+    assert result["path"] == "tender_prices"
     assert result["risk_level"] == level
     assert result["market_total"] == 1000.0
+    assert result["coverage_pct"] == 100.0
 
 
-def test_aggregate_coverage_counts_items_with_estimate():
-    groups = [group("a", quantity=1, market=[100.0]), group("b", quantity=1, market=[])]
-    result = calculate_aggregate_risk(groups, 100.0)
-    assert result["items_with_estimate"] == 1
-    assert result["items_total"] == 2
-    assert result["coverage_pct"] == 50.0
+def test_tender_prices_path_compares_only_items_with_an_estimate():
+    # b has no estimate: its tender cost (1000) must not inflate the comparison (the E1.10 bug: +197%)
+    groups = [group("a", price=100.0, quantity=1, market=[100.0]), group("b", price=1000.0, quantity=1, market=[])]
+    result = calculate_aggregate_risk(groups, 5000.0, min_coverage=0.0)
+    assert result["tender_total"] == 100.0
+    assert result["deviation_pct"] == 0.0
+    assert result["risk_level"] == "low"
+
+
+def test_tender_prices_coverage_is_by_value_and_below_the_minimum_is_insufficient():
+    groups = [group("a", price=100.0, quantity=3, market=[200.0]), group("b", price=100.0, quantity=7, market=[])]
+    result = calculate_aggregate_risk(groups, 1000.0, min_coverage=0.6)
+    assert result["coverage_pct"] == 30.0
+    assert result["risk_level"] == "insufficient_data"
+    assert "не менше 60.0%" in result["reason"]
+    assert result["deviation_pct"] == -50.0  # still shown, but not scored
+
+
+def test_tender_prices_coverage_at_the_minimum_is_enough():
+    groups = [group("a", price=100.0, quantity=6, market=[100.0]), group("b", price=100.0, quantity=4, market=[])]
+    assert calculate_aggregate_risk(groups, 1000.0, min_coverage=0.6)["risk_level"] == "low"
+
+
+def test_tender_prices_with_a_double_price_and_full_coverage_is_high():
+    result = calculate_aggregate_risk([group(price=200.0, quantity=5, market=[100.0])], 1000.0)
+    assert result["risk_level"] == "high"
+    assert result["deviation_pct"] == 100.0
+
+
+def test_market_only_path_when_no_item_has_a_tender_price():
+    groups = [group("a", price=None, source="unknown", quantity=10, market=[100.0]),
+              group("b", price=None, source="unknown", quantity=5, market=[200.0])]
+    result = calculate_aggregate_risk(groups, 3000.0)
+    assert result["path"] == "market_only"
+    assert result["market_total"] == 2000.0
+    assert result["deviation_pct"] == 50.0
+    assert result["risk_level"] == "high"
+    assert result["coverage_basis"] == "items"
+
+
+def test_market_only_path_needs_an_estimate_for_every_item():
+    groups = [group("a", price=None, source="unknown", quantity=10, market=[100.0]),
+              group("b", price=None, source="unknown", quantity=5, market=[])]
+    result = calculate_aggregate_risk(groups, 3000.0)
+    assert result["path"] == "market_only"
+    assert result["risk_level"] == "insufficient_data"
+    assert result["items_with_estimate"] == 1 and result["items_total"] == 2
+    assert "для всіх" in result["reason"]
+
+
+@pytest.mark.parametrize("budget", [None, 0, -1])
+def test_market_only_path_needs_a_budget(budget):
+    result = calculate_aggregate_risk([group(price=None, source="unknown", quantity=2, market=[100.0])], budget)
+    assert result["path"] == "market_only"
+    assert result["risk_level"] == "insufficient_data"
+
+
+def test_market_estimate_prices_are_not_tender_prices():
+    # an old imported market_estimate price is not a tender price: the item goes to the market_only path
+    result = calculate_aggregate_risk([group(price=9999.0, source="market_estimate", quantity=1, market=[100.0])], 100.0)
+    assert result["path"] == "market_only"
+
+
+def test_aggregate_says_that_the_vat_basis_is_not_normalized():
+    result = calculate_aggregate_risk([group(quantity=1, market=[100.0])], None)
+    assert result["vat_basis_normalized"] is False
+    assert "ПДВ" in result["vat_note"]
 
 
 def test_aggregate_reason_texts():
-    groups = [group(quantity=1, market=[100.0])]
-    assert "вищий" in calculate_aggregate_risk(groups, 150.0)["reason"]
-    assert "нижчий" in calculate_aggregate_risk(groups, 50.0)["reason"]
-    assert "співпадає" in calculate_aggregate_risk(groups, 100.0)["reason"]
+    groups = lambda price: [group(price=price, quantity=1, market=[100.0])]  # noqa: E731
+    assert "вищий" in calculate_aggregate_risk(groups(150.0), None)["reason"]
+    assert "нижчий" in calculate_aggregate_risk(groups(50.0), None)["reason"]
+    assert "співпадає" in calculate_aggregate_risk(groups(100.0), None)["reason"]
 
 
 # ---- calculate_overall_risk_score -------------------------------------
@@ -137,7 +196,7 @@ def risk(level):
 def test_empty_inputs_give_zero_score():
     result = calculate_overall_risk_score([])
     assert result["risk_score"] == 0
-    assert result["risk_level"] == "low"
+    assert result["risk_level"] == "insufficient_data"  # nothing could be assessed: not "low"
 
 
 def test_price_score_counts_high_and_medium_among_assessed():
@@ -170,7 +229,7 @@ def test_aggregate_risk_is_ignored_when_items_were_assessed():
 
 @pytest.mark.parametrize("overall, score", [("high", 50), ("medium", 25), ("low", 0)])
 def test_discriminatory_overall_level(overall, score):
-    result = calculate_overall_risk_score([], {"overall_risk": overall})
+    result = calculate_overall_risk_score([], {"overall_risk": overall}, doc_findings_in_score=True)
     assert result["discriminatory_risk_score"] == score
 
 
@@ -180,18 +239,18 @@ def test_discriminatory_findings_can_raise_the_score():
         "discriminatory_requirements": [{"severity": "high"}, {"severity": "high"}, {"severity": "medium"}],
     }
     # 2 * 15 + 8 = 38 beats the overall level (0)
-    assert calculate_overall_risk_score([], analysis)["discriminatory_risk_score"] == 38
+    assert calculate_overall_risk_score([], analysis, doc_findings_in_score=True)["discriminatory_risk_score"] == 38
 
 
 def test_discriminatory_score_is_capped_at_50():
     analysis = {"overall_risk": "low", "discriminatory_requirements": [{"severity": "high"}] * 10}
-    assert calculate_overall_risk_score([], analysis)["discriminatory_risk_score"] == 50
+    assert calculate_overall_risk_score([], analysis, doc_findings_in_score=True)["discriminatory_risk_score"] == 50
 
 
 @pytest.mark.parametrize(
     "price, discrim, level",
     [
-        (None, None, "low"),
+        (None, None, "insufficient_data"),
         ("high", None, "medium"),  # 50 -> medium
         ("medium", {"overall_risk": "medium"}, "medium"),  # 25 + 25 = 50
         ("high", {"overall_risk": "high"}, "high"),  # 100
@@ -200,13 +259,13 @@ def test_discriminatory_score_is_capped_at_50():
 )
 def test_overall_level_from_combined_score(price, discrim, level):
     price_risks = [risk(price)] if price else []
-    result = calculate_overall_risk_score(price_risks, discrim)
+    result = calculate_overall_risk_score(price_risks, discrim, doc_findings_in_score=True)
     assert result["risk_level"] == level
 
 
 def test_total_score_is_capped_at_100():
     analysis = {"overall_risk": "high", "discriminatory_requirements": [{"severity": "high"}] * 5}
-    assert calculate_overall_risk_score([risk("high")], analysis)["risk_score"] == 100
+    assert calculate_overall_risk_score([risk("high")], analysis, doc_findings_in_score=True)["risk_score"] == 100
 
 
 def test_breakdown_contains_all_inputs():
@@ -217,3 +276,54 @@ def test_breakdown_contains_all_inputs():
         "discriminatory_analysis": analysis,
         "aggregate_risk": aggregate,
     }
+
+
+# ---- E1.10: documentation findings outside the score, insufficient data ----
+
+FINDINGS = {"overall_risk": "high", "discriminatory_requirements": [{"severity": "high"}] * 4}
+
+
+def test_documentation_findings_do_not_add_points_by_default():
+    with_doc = calculate_overall_risk_score([risk("low")], FINDINGS)
+    price_only = calculate_overall_risk_score([risk("low")], None)
+    assert with_doc["discriminatory_risk_score"] == 0
+    assert with_doc["risk_score"] == price_only["risk_score"]
+    assert with_doc["risk_level"] == price_only["risk_level"]
+    assert with_doc["documentation_findings_in_score"] is False
+    # the findings are still in the breakdown for the separate block
+    assert with_doc["breakdown"]["discriminatory_analysis"] == FINDINGS
+
+
+def test_documentation_findings_add_points_when_the_flag_is_on():
+    result = calculate_overall_risk_score([risk("low")], FINDINGS, doc_findings_in_score=True)
+    assert result["discriminatory_risk_score"] == 50
+    assert result["documentation_findings_in_score"] is True
+
+
+def test_insufficient_aggregate_adds_no_points_and_gives_insufficient_level():
+    aggregate = calculate_aggregate_risk(
+        [group("a", price=100.0, quantity=1, market=[300.0]), group("b", price=900.0, quantity=1, market=[])], 1000.0
+    )
+    assert aggregate["risk_level"] == "insufficient_data"
+    result = calculate_overall_risk_score([risk("unknown")], None, aggregate)
+    assert result["price_risk_score"] == 0
+    assert result["risk_level"] == "insufficient_data"
+
+
+def test_aggregate_with_enough_data_still_gives_a_normal_level():
+    aggregate = calculate_aggregate_risk([group(price=200.0, quantity=1, market=[100.0])], None)
+    result = calculate_overall_risk_score([], None, aggregate)
+    assert result["price_risk_score"] == 40
+    assert result["risk_level"] == "medium"
+
+
+def test_eval_report_uses_the_same_coverage_threshold_as_the_settings():
+    import sys
+    from pathlib import Path
+
+    from app.core.config import Settings
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "eval"))
+    from quality import metrics
+
+    assert metrics.AGGREGATE_MIN_COVERAGE == Settings.model_fields["aggregate_min_coverage"].default

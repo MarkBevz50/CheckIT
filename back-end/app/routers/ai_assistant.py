@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, status, Depends, Query
 from pydantic import BaseModel
@@ -31,6 +31,7 @@ class AssistantResponse(BaseModel):
     timestamp: str
     risk_score: Optional[int] = None
     risk_details: Optional[Dict[str, Any]] = None
+    documentation_findings: Optional[List[Dict[str, Any]]] = None
 
 def query_huggingface_api(message: str) -> str:
     """
@@ -205,7 +206,7 @@ async def analyze_risks(
 
     # 1b. Aggregate budget vs market — useful when per-item prices are missing
     tender_total = tender.total_amount or tender.expected_cost
-    aggregate_risk = calculate_aggregate_risk(matched_items, tender_total)
+    aggregate_risk = calculate_aggregate_risk(matched_items, tender_total, settings.aggregate_min_coverage)
 
     # 2. Discriminatory requirements analysis
     discrim_analysis = None
@@ -229,7 +230,10 @@ async def analyze_risks(
             logger.warning(f"Discriminatory analysis failed for tender #{tender_id}: {e}")
 
     # 3. Overall risk score
-    risk_result = calculate_overall_risk_score(price_risks, discrim_analysis, aggregate_risk)
+    risk_result = calculate_overall_risk_score(
+        price_risks, discrim_analysis, aggregate_risk, doc_findings_in_score=settings.doc_findings_in_score
+    )
+    documentation_findings = (discrim_analysis or {}).get("discriminatory_requirements", [])
 
     return AssistantResponse(
         status="success",
@@ -237,4 +241,5 @@ async def analyze_risks(
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         risk_score=risk_result["risk_score"],
         risk_details=risk_result,
+        documentation_findings=documentation_findings,
     )

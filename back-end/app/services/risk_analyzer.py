@@ -255,94 +255,152 @@ async def analyze_discriminatory_requirements(specification_text: str) -> Option
         return None
 
 
+VAT_NOTE = (
+    "База ПДВ не врахована (нормалізація в E1.8): різниця до 20 % може бути лише через податок."
+)
+
+
+def _positive_float(value) -> Optional[float]:
+    try:
+        number = float(value)
+    except (ValueError, TypeError):
+        return None
+    return number if number > 0 else None
+
+
+def _market_unit_price(matches: List[Dict[str, Any]]) -> Optional[float]:
+    prices = []
+    for m in matches:
+        price = _positive_float(m.get("price_on_sale") or m.get("price"))
+        if price is not None:
+            prices.append(price)
+    return statistics.median(prices) if prices else None
+
+
+def _aggregate_level(deviation_pct: float) -> str:
+    if abs(deviation_pct) > 25:
+        return "high"
+    if abs(deviation_pct) > 12:
+        return "medium"
+    return "low"
+
+
+def _aggregate_reason(deviation_pct: float, subject: str) -> str:
+    if deviation_pct > 0:
+        return f"{subject} на {abs(deviation_pct)}% вищий за сумарну ринкову оцінку"
+    if deviation_pct < 0:
+        return f"{subject} на {abs(deviation_pct)}% нижчий за сумарну ринкову оцінку"
+    return f"{subject} співпадає з ринковою оцінкою"
+
+
 def calculate_aggregate_risk(
     matched_items: List[Dict[str, Any]],
     tender_total: Optional[float],
+    min_coverage: float = 0.6,
 ) -> Optional[Dict[str, Any]]:
-    """Compare the tender's headline budget against the sum of market estimates.
+    """Compare the tender's cost with the market estimate of the same items (E1.10).
 
-    Useful when individual unit prices are missing from the document and the
-    only signal we have is the global ``total_amount`` / ``expected_cost``.
-    Returns a single risk record describing how the tender budget aligns with
-    the market — or ``None`` if there's no usable budget or no market data.
+    Two paths, reported in ``path``:
+
+    * ``tender_prices``: items that carry a tender price (``price_source = tender``). The tender cost
+      (unit price x quantity) of the items WITH a market estimate is compared with the market cost of
+      those same items. Coverage is the share of the priced items' tender cost that has an estimate.
+    * ``market_only``: no item has a tender price (typical for open tenders). The tender budget is compared with
+      the sum of market price x quantity, and only when EVERY item has a market estimate.
+
+    A coverage below ``min_coverage`` gives ``insufficient_data``: no score, the coverage is shown. Returns
+    ``None`` when there are no items to compare at all.
     """
-    if not tender_total or tender_total <= 0:
-        return None
-
-    market_total = 0.0
-    items_with_estimate = 0
-    items_total = 0
+    rows = []
     for group in matched_items:
-        items_total += 1
-        tender_item = group.get("tender_item", {})
-        matches = group.get("matches", [])
-        try:
-            qty = float(tender_item.get("quantity") or 0)
-        except (ValueError, TypeError):
-            qty = 0
-        if qty <= 0:
+        item = group.get("tender_item", {})
+        quantity = _positive_float(item.get("quantity"))
+        if quantity is None:
             continue
-        # Build a price for this item: prefer the cheapest validated match
-        prices = []
-        for m in matches:
-            ep = m.get("price_on_sale") or m.get("price")
-            try:
-                if ep is not None:
-                    prices.append(float(ep))
-            except (ValueError, TypeError):
-                pass
-        if not prices:
-            continue
-        items_with_estimate += 1
-        market_total += statistics.median(prices) * qty
-
-    if market_total <= 0 or items_with_estimate == 0:
+        has_tender_price = item.get("price_source", "tender") == "tender"
+        unit_price = _positive_float(item.get("unit_price")) if has_tender_price else None
+        market_price = _market_unit_price(group.get("matches", []))
+        rows.append((quantity, unit_price, market_price))
+    if not rows:
         return None
 
-    coverage = items_with_estimate / items_total if items_total else 0
-    deviation_pct = round((tender_total - market_total) / market_total * 100, 1)
-    if abs(deviation_pct) > 25:
-        risk_level = "high"
-    elif abs(deviation_pct) > 12:
-        risk_level = "medium"
+    priced = [r for r in rows if r[1] is not None]
+    if priced:
+        path = "tender_prices"
+        total_value = sum(q * p for q, p, _ in priced)
+        estimated = [r for r in priced if r[2] is not None]
+        tender_part = sum(q * p for q, p, _ in estimated)
+        market_total = sum(q * m for q, _, m in estimated)
+        coverage = tender_part / total_value if total_value else 0.0
+        compared_tender = tender_part
+        items_total, items_with_estimate = len(priced), len(estimated)
+        basis = "value"
+        subject = "Тендерна вартість позицій з ринковою оцінкою"
     else:
-        risk_level = "low"
+        path = "market_only"
+        estimated = [r for r in rows if r[2] is not None]
+        market_total = sum(q * m for q, _, m in estimated)
+        items_total, items_with_estimate = len(rows), len(estimated)
+        coverage = items_with_estimate / items_total
+        basis = "items"
+        compared_tender = _positive_float(tender_total)
+        subject = "Тендерний бюджет"
 
-    if deviation_pct > 0:
-        reason = (
-            f"Тендерний бюджет на {abs(deviation_pct)}% вищий за сумарну "
-            f"ринкову оцінку"
-        )
-    elif deviation_pct < 0:
-        reason = (
-            f"Тендерний бюджет на {abs(deviation_pct)}% нижчий за сумарну "
-            f"ринкову оцінку"
-        )
-    else:
-        reason = "Тендерний бюджет співпадає з ринковою оцінкою"
-
-    return {
-        "tender_total": round(tender_total, 2),
-        "market_total": round(market_total, 2),
-        "deviation_pct": deviation_pct,
-        "risk_level": risk_level,
+    result: Dict[str, Any] = {
+        "path": path,
+        "coverage_basis": basis,
+        "coverage_pct": round(coverage * 100, 1),
+        "min_coverage_pct": round(min_coverage * 100, 1),
         "items_with_estimate": items_with_estimate,
         "items_total": items_total,
-        "coverage_pct": round(coverage * 100, 1),
-        "reason": reason,
+        "vat_basis_normalized": False,
+        "vat_note": VAT_NOTE,
+        "tender_total": round(compared_tender, 2) if compared_tender else None,
+        "market_total": round(market_total, 2) if market_total else None,
+        "deviation_pct": None,
     }
+
+    if market_total <= 0 or not compared_tender:
+        result["risk_level"] = "insufficient_data"
+        result["reason"] = (
+            "Недостатньо даних: немає ринкової оцінки" if market_total <= 0 else "Недостатньо даних: немає бюджету тендера"
+        )
+        return result
+
+    deviation_pct = round((compared_tender - market_total) / market_total * 100, 1)
+    result["deviation_pct"] = deviation_pct
+    enough = coverage >= min_coverage if path == "tender_prices" else items_with_estimate == items_total
+    if not enough:
+        result["risk_level"] = "insufficient_data"
+        if path == "tender_prices":
+            result["reason"] = (
+                f"Недостатньо даних: ринкова оцінка є лише для {result['coverage_pct']}% вартості позицій "
+                f"(потрібно не менше {result['min_coverage_pct']}%)"
+            )
+        else:
+            result["reason"] = (
+                f"Недостатньо даних: ринкова оцінка є лише для {items_with_estimate} з {items_total} позицій "
+                "(для порівняння з бюджетом потрібна для всіх)"
+            )
+        return result
+
+    result["risk_level"] = _aggregate_level(deviation_pct)
+    result["reason"] = _aggregate_reason(deviation_pct, subject)
+    return result
 
 
 def calculate_overall_risk_score(
     price_risks: List[Dict[str, Any]],
     discriminatory_analysis: Optional[Dict[str, Any]] = None,
     aggregate_risk: Optional[Dict[str, Any]] = None,
+    doc_findings_in_score: bool = False,
 ) -> Dict[str, Any]:
     """Calculate an overall risk score (0-100) based on price and discriminatory analyses.
 
     Scoring:
     - Price deviation contributes up to 50 points
-    - Discriminatory requirements contribute up to 50 points
+    - Discriminatory requirements contribute up to 50 points, but only when ``doc_findings_in_score`` is true
+      (E1.10: the documentation analysis is not accurate enough yet; findings are shown apart, without points)
     - When per-item prices are missing, falls back to ``aggregate_risk`` —
       the tender budget vs. the sum of market estimates.
 
@@ -373,7 +431,7 @@ def calculate_overall_risk_score(
             price_score = 5
 
     discrim_score = 0
-    if discriminatory_analysis:
+    if discriminatory_analysis and doc_findings_in_score:
         overall = discriminatory_analysis.get("overall_risk", "low")
         if overall == "high":
             discrim_score = 50
@@ -389,10 +447,15 @@ def calculate_overall_risk_score(
 
     total_score = min(100, price_score + discrim_score)
 
+    price_assessable = any(r.get("risk_level") in ("high", "medium", "low") for r in price_risks or []) or bool(
+        aggregate_risk and aggregate_risk.get("risk_level") in ("high", "medium", "low")
+    )
     if total_score >= 60:
         level = "high"
     elif total_score >= 30:
         level = "medium"
+    elif not price_assessable and discrim_score == 0:
+        level = "insufficient_data"
     else:
         level = "low"
 
@@ -402,6 +465,7 @@ def calculate_overall_risk_score(
         "price_risk_score": price_score,
         "discriminatory_risk_score": discrim_score,
         "excluded_items_count": excluded_count,
+        "documentation_findings_in_score": doc_findings_in_score,
         "breakdown": {
             "price_deviations": price_risks,
             "discriminatory_analysis": discriminatory_analysis,

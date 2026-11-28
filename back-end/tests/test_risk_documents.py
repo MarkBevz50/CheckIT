@@ -72,8 +72,21 @@ def test_the_analysis_receives_the_document_text_even_when_item_extraction_would
 
     assert pipeline["discrimination_input"] == DOCUMENT_TEXT
     assert pipeline["extract_items_calls"] == 0  # a whole LLM call (12k input tokens) less per analysis
-    assert response.risk_details["discriminatory_risk_score"] == 50
+    # E1.10: the findings are a separate block and add no points while DOC_FINDINGS_IN_SCORE is off
+    assert response.risk_details["discriminatory_risk_score"] == 0
     assert response.risk_details["breakdown"]["discriminatory_analysis"]["overall_risk"] == "high"
+    assert response.documentation_findings == [{"severity": "high", "type": "brand", "text": "x"}]
+
+
+def test_findings_enter_the_score_only_when_the_flag_is_on(pipeline, monkeypatch):
+    monkeypatch.setattr(ai_assistant.settings, "doc_findings_in_score", True)
+    tender = SimpleNamespace(
+        title="Тендер", prozorro_id="aaaa0000bbbb1111cccc2222dddd3333", total_amount=1000.0, expected_cost=1000.0,
+        items=[SimpleNamespace(name="Борошно", quantity=1.0, unit_name="кг", unit_price=None, price_source="unknown")],
+    )
+    response = analyze(tender)
+    assert response.risk_details["discriminatory_risk_score"] == 50
+    assert response.documentation_findings
 
 
 def test_parse_documents_still_extracts_items_from_the_text(monkeypatch):
