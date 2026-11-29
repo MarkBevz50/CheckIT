@@ -191,3 +191,41 @@ describe('RiskScore basis (E1.14)', () => {
     expect(mount(RiskScore, { props: { risk, label: '' } }).find('[data-test="basis"]').exists()).toBe(false)
   })
 })
+
+describe('E2.5 conversion notices', () => {
+  const detail = [
+    { url: 'https://shop/1', title: 'Сир 350 г', store: 'Епіцентр', raw_price: 35, status: 'ok', pack: '350 г', pack_source: 'title', factor: 2.8571, unit_price: 100 },
+    { url: 'https://shop/2', title: 'Філе вагове', store: 'Сільпо', raw_price: 189, status: 'ok', pack: '1 кг (ваговий)', pack_source: 'field', factor: 1, unit_price: 189 },
+    { url: 'https://shop/3', title: 'Сир', store: 'Rozetka', raw_price: 80, status: 'pack_unknown', reason: 'розмір упаковки не вказано', pack: null, pack_source: null, factor: null, unit_price: null },
+  ]
+  const item = { item_name: 'Сир', risk_level: 'high', tender_price: 150, median_market_price: 100, deviation_pct: 50, reason: 'вище', observations_detail: detail }
+
+  it('lists every observation with the raw price, the package, where the size comes from, the factor and the converted price', () => {
+    const wrapper = mount(PriceRiskList, { props: { items: [item] } })
+    const lines = wrapper.findAll('[data-test="observation"]').map((n) => n.text())
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('ціна 35,00')
+    expect(lines[0]).toContain('упаковка 350 г (назва)')
+    expect(lines[0]).toContain('коефіцієнт ×2,8571')
+    expect(lines[0]).toContain('за одиницю 100,00')
+    expect(lines[1]).toContain('поле магазину')
+    expect(lines[1]).not.toContain('коефіцієнт')
+    expect(lines[2]).toContain('розмір упаковки не вказано')
+    expect(wrapper.find('a[href="https://shop/1"]').exists()).toBe(true)
+  })
+
+  it('says that an item without known packages cannot raise an alarm', () => {
+    const unknown = { item_name: 'Борошно', risk_level: 'insufficient_data', insufficient_reason: 'pack_unknown', reason: 'Недостатньо даних: розмір упаковки не вказано', observations_detail: [] }
+    const wrapper = mount(PriceRiskList, { props: { items: [unknown] } })
+    expect(wrapper.get('[data-test="pack-unknown"]').text()).toContain('не дають тривоги')
+  })
+
+  it('counts converted offers and items with an unknown package in the summary', () => {
+    const summary = { items_total: 8, items_scored: 3, items_below_market: 0, items_excluded: {}, items_insufficient: 3, items_pack_unknown: 2, items_without_price: 0, offers_converted: 12 }
+    const wrapper = mount(PriceCoverage, { props: { summary } })
+    expect(wrapper.get('[data-test="converted"]').text()).toContain('12 пропозицій перераховано')
+    const excluded = wrapper.get('[data-test="excluded"]').text()
+    expect(excluded).toContain('розмір упаковки не вказано: 2')
+    expect(excluded).toContain('недостатньо спостережень: 1')
+  })
+})

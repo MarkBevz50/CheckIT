@@ -407,3 +407,15 @@ def test_the_contract_factor_limits(amount, expected):
     from app.prozorro_functionality.prozorro import contract_vat_basis
 
     assert contract_vat_basis(False, {"amount": amount, "amountNet": 100.0})[0] == expected
+
+
+def test_the_prozorro_unit_code_is_stored_with_the_item(client_for, prozorro, market):
+    serve_commas_tender(prozorro, contract=False)
+    items = client_for().post(f"/tenders/import/{hex_id(COMMAS)}").json()["items"]
+    assert [i["unit_code"] for i in items] == ["KGM", "GRM", "KGM", "LTR"]
+
+
+def test_an_item_without_a_unit_code_keeps_none(client_for, prozorro, market):
+    prozorro["u1"] = tender_with_items("u1", [{"id": "i1", "name": "Сир", "price": 10.0}])
+    [item] = client_for().post("/tenders/import/u1").json()["items"]
+    assert item["unit_code"] is None

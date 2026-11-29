@@ -185,6 +185,7 @@ async def analyze_risks(
             "name": item.name,
             "quantity": item.quantity,
             "unit_name": item.unit_name,
+            "unit_code": item.unit_code,
             "unit_price": item.unit_price,
             "price_source": item.price_source,
             "price_vat_included": item.price_vat_included,

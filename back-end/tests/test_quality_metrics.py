@@ -290,21 +290,21 @@ def test_an_alarm_that_rests_on_a_price_below_the_market_is_unsupported():
 
 
 def test_an_alarm_that_rests_on_offers_for_another_package_is_unsupported():
-    offers = [("u1", "Мембрана 20 кв.м", 428), ("u2", "Мембрана 50 м2", 1149), ("u3", "Мембрана 30 кв.м", 990)]
+    offers = [("u1", "Мембрана 20 м", 428), ("u2", "Мембрана 50 м", 1149), ("u3", "Мембрана 30 м", 990)]  # priced per metre of a roll
     deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 300.0, "tender_price": 400.0, "median_market_price": 100.0}]
     result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])
     assert result["class"] == "unsupported" and result["why_unsupported"] == ["unit_mismatch"]
 
 
 def test_a_gap_above_the_limit_is_a_unit_artifact():
-    offers = [("u1", "Мембрана", 100), ("u2", "Мембрана", 100), ("u3", "Мембрана", 100)]
+    offers = [("u1", "Мембрана 1 м2", 100), ("u2", "Мембрана 1 м2", 100), ("u3", "Мембрана 1 м2", 100)]
     deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 500.0, "tender_price": 600.0, "median_market_price": 100.0}]
     result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])
     assert result["class"] == "unsupported" and result["why_unsupported"] == ["ratio_exceeded"]
 
 
 def test_a_real_deviation_on_comparable_offers_is_supported():
-    offers = [("u1", "Мембрана", 100), ("u2", "Мембрана", 110), ("u3", "Мембрана", 120)]
+    offers = [("u1", "Мембрана 1 м2", 100), ("u2", "Мембрана 1 м2", 110), ("u3", "Мембрана 1 м2", 120)]
     deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 50.0, "tender_price": 165.0, "median_market_price": 110.0}]
     assert metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])["class"] == "supported"
 
@@ -318,3 +318,27 @@ def test_the_eval_limit_matches_the_settings():
     from app.core.config import Settings
 
     assert metrics.MAX_RATIO == Settings.model_fields["price_max_ratio"].default
+
+
+def test_an_alarm_on_offers_without_a_known_package_is_unsupported():
+    offers = [("u1", "Мембрана", 100), ("u2", "Мембрана", 100), ("u3", "Мембрана", 100)]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 50.0, "tender_price": 150.0, "median_market_price": 100.0}]
+    result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])
+    assert result["class"] == "unsupported" and result["why_unsupported"] == ["pack_unknown"]
+
+
+def test_the_ratio_is_checked_on_the_converted_price():
+    # 350 g packs at 35 are 100 per kg: a tender price of 150 per kg is a real +50%, not a gap of 4 times
+    offers = [("u1", "Сир 350 г", 35), ("u2", "Сир 350 г", 35), ("u3", "Сир 350 г", 35)]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 50.0, "tender_price": 150.0, "median_market_price": 35.0}]
+    item = priced_item("A-01", "x", offers, unit="кілограм")
+    assert metrics.assess_alarm(risk("high", price=50, deviations=deviation), [item])["class"] == "supported"
+
+
+def test_comparable_coverage_counts_known_packages_and_the_legacy_one_counts_every_offer_without_a_mismatch():
+    offers = [("u1", "Сир 350 г", 35), ("u2", "Сир", 100), ("u3", "Сир 1 кг", 100)]
+    item = priced_item("A-01", "x", offers, unit="кілограм")
+    assert metrics.comparable_count(item) == 2  # 350 g and 1 kg are known, "Сир" is pack_unknown
+    assert metrics.comparable_count_legacy(item) == 2  # E1.16: 350 g was a mismatch, "Сир" passed as comparable
+    assert metrics.pack_unknown_item(priced_item("A-02", "y", [("u1", "Сир", 1), ("u2", "Сир", 1), ("u3", "Сир", 1)], unit="кілограм"))
+    assert metrics.comparable_coverage([item], 3) == 0.0

@@ -362,6 +362,7 @@ async def import_from_prozorro(
             name=_fit(name, 500),
             quantity=_safe_float(raw.get("quantity"), default=1.0),
             unit_name=_fit(raw.get("unit_name") or "од.", 50),
+            unit_code=_fit(raw.get("unit_code"), 10) if raw.get("unit_code") else None,
             unit_price=price,
             price_source=source,
             price_vat_included=_flag(vat_included),

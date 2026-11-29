@@ -132,6 +132,7 @@ class TenderItemResponse(BaseModel):
     unit_name: str
     unit_price: Optional[float] = None
     price_source: str = "tender"
+    unit_code: Optional[str] = None
     price_vat_included: Optional[bool] = None
     price_vat_basis: Optional[str] = None
     price_vat_factor: Optional[float] = None
