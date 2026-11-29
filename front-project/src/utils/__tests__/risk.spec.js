@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_FINDING_TITLE, findingTitle, isInsufficient, riskScoreText } from '../risk'
+import { FALLBACK_FINDING_TITLE, findingTitle, isInsufficient, positionsGenitive, riskScoreText, scoreBasis } from '../risk'
 
 describe('risk helpers', () => {
   it('shows a dash instead of 0/100 when the data is insufficient', () => {
@@ -21,5 +21,31 @@ describe('risk helpers', () => {
     expect(findingTitle('some_new_code')).toBe(FALLBACK_FINDING_TITLE)
     expect(findingTitle('some_new_code')).toBe('Інша вимога')
     expect(findingTitle(undefined)).toBe('Інша вимога')
+  })
+})
+
+describe('score basis (E1.14)', () => {
+  const risk = (scored, total, level = 'medium') => ({ risk_level: level, price_summary: { items_total: total, items_scored: scored } })
+
+  it('says on how many items the score stands', () => {
+    expect(scoreBasis(risk(3, 10)).text).toBe('на основі 3 з 10 позицій')
+    expect(scoreBasis(risk(3, 10)).single).toBe(false)
+  })
+
+  it('puts an accent on a score that rests on one item', () => {
+    const basis = scoreBasis(risk(1, 4))
+    expect(basis.text).toBe('на основі 1 з 4 позицій')
+    expect(basis.single).toBe(true)
+    expect(basis.singleText).toBe('оцінка за однією позицією')
+  })
+
+  it('has no basis for insufficient data or an old answer without a summary', () => {
+    expect(scoreBasis(risk(0, 5, 'insufficient_data'))).toBeNull()
+    expect(scoreBasis({ risk_level: 'low' })).toBeNull()
+  })
+
+  it('declines "позиція" after "з"', () => {
+    expect([1, 2, 5, 11, 21, 22, 25].map(positionsGenitive)).toEqual(['позиції', 'позицій', 'позицій', 'позицій', 'позиції', 'позицій', 'позицій'])
+    expect(scoreBasis(risk(1, 1)).text).toBe('на основі 1 з 1 позиції')
   })
 })

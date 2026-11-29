@@ -81,6 +81,9 @@
             </div>
           </template>
           <template #meta>
+            <div v-if="scoreBasis(riskResult)" class="risk-basis" data-test="card-basis">
+              {{ scoreBasis(riskResult).text }}<span v-if="scoreBasis(riskResult).single" class="risk-basis__single">: {{ scoreBasis(riskResult).singleText }}</span>
+            </div>
             <div class="risk-pips">
               <span :class="['risk-pip', riskResult.risk_level === 'insufficient_data' ? 'risk-off' : (riskResult.risk_level !== 'low' ? `risk-${riskResult.risk_level}` : 'risk-low')]"></span>
               <span :class="['risk-pip', riskResult.risk_level === 'high' ? 'risk-high' : (riskResult.risk_level === 'medium' ? 'risk-medium' : 'risk-off')]"></span>
@@ -271,7 +274,7 @@ import AggregateRisk from '@/components/tenders/AggregateRisk.vue'
 import PriceCoverage from '@/components/tenders/PriceCoverage.vue'
 import PriceRiskList from '@/components/tenders/PriceRiskList.vue'
 import RiskScore from '@/components/tenders/RiskScore.vue'
-import { riskScoreText } from '@/utils/risk'
+import { riskScoreText, scoreBasis } from '@/utils/risk'
 import DocumentationFindings from '@/components/tenders/DocumentationFindings.vue'
 
 const STATUS_LABELS = { active: 'Активний', closed: 'Завершений', cancelled: 'Скасований' }
@@ -436,7 +439,7 @@ export default {
       store, tender, showAnalysis, analyzing, analysisResults, selectedStores,
       availableStores, processedAnalysis, activeTab, computedTabs,
       priceHistory, loadingHistory, historyDays, loadPriceHistory,
-      riskResult, analyzingRisks, runRiskAnalysis, riskScoreText,
+      riskResult, analyzingRisks, runRiskAnalysis, riskScoreText, scoreBasis,
       runAnalysis, handleDelete, formatPrice, formatDate,
       statusLabel, statusVariant, riskLabel, riskVariant,
       riskLevelLabel, riskBadgeVariant,
@@ -536,6 +539,9 @@ export default {
 }
 
 /* Risk value inside StatCard */
+.risk-basis { font-size: var(--text-sm); color: var(--color-text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
+.risk-basis__single { color: var(--color-warning); font-weight: var(--font-semibold); }
+
 .risk-value {
   display: inline-flex;
   align-items: center;

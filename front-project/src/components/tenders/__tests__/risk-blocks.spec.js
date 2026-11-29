@@ -170,3 +170,24 @@ describe('E1.16 comparability notices', () => {
     expect(mount(AggregateRisk, { props: { aggregate } }).get('[data-test="reason"]').text()).toContain('не ознака завищення')
   })
 })
+
+describe('RiskScore basis (E1.14)', () => {
+  const withBasis = (scored, total) => ({ risk_level: 'medium', risk_score: 50, price_risk_score: 50, discriminatory_risk_score: 0, price_summary: { items_total: total, items_scored: scored } })
+
+  it('shows the basis next to the score', () => {
+    const wrapper = mount(RiskScore, { props: { risk: withBasis(3, 8), label: 'Середній ризик' } })
+    expect(wrapper.get('[data-test="basis"]').text()).toContain('на основі 3 з 8 позицій')
+    expect(wrapper.find('[data-test="single"]').exists()).toBe(false)
+  })
+
+  it('accents an estimate that rests on one item', () => {
+    const wrapper = mount(RiskScore, { props: { risk: withBasis(1, 4), label: 'Середній ризик' } })
+    expect(wrapper.get('[data-test="basis"]').text()).toContain('на основі 1 з 4 позицій')
+    expect(wrapper.get('[data-test="single"]').text()).toBe('оцінка за однією позицією')
+  })
+
+  it('shows no basis when the data is insufficient', () => {
+    const risk = { risk_level: 'insufficient_data', risk_score: 0, price_summary: { items_total: 5, items_scored: 0 } }
+    expect(mount(RiskScore, { props: { risk, label: '' } }).find('[data-test="basis"]').exists()).toBe(false)
+  })
+})
