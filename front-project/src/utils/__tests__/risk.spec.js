@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_FINDING_TITLE, findingTitle, isInsufficient, positionsGenitive, riskScoreText, scoreBasis } from '../risk'
+import { FALLBACK_FINDING_TITLE, findingTitle, isInsufficient, positionsGenitive, riskScoreText, scoreBasis, alarmShare } from '../risk'
 
 describe('risk helpers', () => {
   it('shows a dash instead of 0/100 when the data is insufficient', () => {
@@ -47,5 +47,28 @@ describe('score basis (E1.14)', () => {
   it('declines "позиція" after "з"', () => {
     expect([1, 2, 5, 11, 21, 22, 25].map(positionsGenitive)).toEqual(['позиції', 'позицій', 'позицій', 'позицій', 'позиції', 'позицій', 'позицій'])
     expect(scoreBasis(risk(1, 1)).text).toBe('на основі 1 з 1 позиції')
+  })
+})
+
+describe('E1.19: the score basis and the share of the alarm items', () => {
+  it('counts only the items in the denominator of the score (not those below the market)', () => {
+    const risk = { risk_level: 'medium', price_summary: { items_total: 4, items_scored: 3, items_in_score: 1 } }
+    expect(scoreBasis(risk).text).toBe('на основі 1 з 4 позицій')
+    expect(scoreBasis(risk).single).toBe(true)
+  })
+
+  it('falls back to items_scored for an answer from before E1.19', () => {
+    expect(scoreBasis({ risk_level: 'low', price_summary: { items_total: 4, items_scored: 3 } }).text).toBe('на основі 3 з 4 позицій')
+  })
+
+  it('says what share of the cost the alarm items take', () => {
+    const risk = { price_summary: { alarm_items: 1, alarm_value_share: 0.1234 } }
+    expect(alarmShare(risk)).toBe('завищення на позиціях, що становлять 12,3 % вартості позицій з відомою ціною')
+  })
+
+  it('shows no share without alarm items', () => {
+    expect(alarmShare({ price_summary: { alarm_items: 0, alarm_value_share: 0 } })).toBeNull()
+    expect(alarmShare({ price_summary: {} })).toBeNull()
+    expect(alarmShare(null)).toBeNull()
   })
 })

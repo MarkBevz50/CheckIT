@@ -590,7 +590,7 @@ def test_a_budget_below_the_market_is_information_not_risk():
     result = calculate_aggregate_risk([cgroup(price=40.0, quantity=10, offers=prices(100.0, 100.0, 100.0))], None)
     assert result["risk_level"] == "low" and result["below_market"] is True
     assert result["deviation_pct"] == -60.0 and "не ознака завищення" in result["reason"]
-    assert calculate_overall_risk_score([], None, result)["price_risk_score"] == 5
+    assert calculate_overall_risk_score([], None, result)["price_risk_score"] == 0  # E1.19: no fallback points for a budget below the market
 
 
 def test_the_ratio_rule_does_not_apply_to_the_market_only_budget():
@@ -683,3 +683,56 @@ def test_the_summary_counts_pack_unknown_items_and_converted_offers():
     ]
     summary = calculate_overall_risk_score(calculate_price_deviation([], items))["price_summary"]
     assert summary["items_pack_unknown"] == 1 and summary["offers_converted"] == 2 and summary["items_scored"] == 1
+
+
+# ---- E1.19: items below the market are not in the denominator of the score -----------------------------------------
+
+def c04_like():
+    """One overstated item (160 against 100) and two below the market (40 against 100): the C04 shape."""
+    return [
+        cgroup(price=160.0, quantity=10, offers=prices(100.0, 100.0, 100.0)),
+        cgroup(price=40.0, quantity=1, offers=prices(100.0, 100.0, 100.0)),
+        cgroup(price=40.0, quantity=1, offers=prices(100.0, 100.0, 100.0)),
+    ]
+
+
+def test_items_below_the_market_do_not_dilute_an_overstated_item():
+    results = calculate_price_deviation([], c04_like())
+    assert [r["risk_level"] for r in results] == ["high", "low", "low"] and [bool(r.get("below_market")) for r in results] == [False, True, True]
+    result = calculate_overall_risk_score(results)
+    assert result["price_risk_score"] == 50  # 50 / 1 item in the denominator, not 50 / 3 = 17
+    assert result["risk_level"] == "medium"
+
+
+def test_the_summary_keeps_them_in_the_coverage_but_not_in_the_score():
+    summary = calculate_overall_risk_score(calculate_price_deviation([], c04_like()))["price_summary"]
+    assert summary["items_scored"] == 3 and summary["items_below_market"] == 2
+    assert summary["items_in_score"] == 1  # "estimate based on one item"
+
+
+def test_the_summary_gives_the_value_share_of_the_items_that_raised_the_alarm():
+    summary = calculate_overall_risk_score(calculate_price_deviation([], c04_like()))["price_summary"]
+    # tender costs: 160 x 10 = 1600 (alarm), 40, 40 -> 1600 / 1680
+    assert summary["alarm_items"] == 1
+    assert summary["priced_cost"] == 1680.0 and summary["alarm_cost"] == 1600.0
+    assert summary["alarm_value_share"] == pytest.approx(1600 / 1680, abs=1e-4)
+
+
+def test_a_tender_with_only_items_below_the_market_scores_nothing_and_is_not_an_alarm():
+    items = [cgroup(price=40.0, offers=prices(100.0, 100.0, 100.0)) for _ in range(3)]
+    result = calculate_overall_risk_score(calculate_price_deviation([], items))
+    assert result["price_risk_score"] == 0 and result["risk_level"] == "low"
+    assert result["price_summary"]["items_in_score"] == 0 and result["price_summary"]["alarm_items"] == 0
+    assert result["price_summary"]["alarm_value_share"] == 0.0
+
+
+def test_a_below_market_aggregate_gives_no_fallback_points():
+    aggregate = {"risk_level": "low", "below_market": True}
+    assert calculate_overall_risk_score([], None, aggregate)["price_risk_score"] == 0
+    assert calculate_overall_risk_score([], None, {"risk_level": "low"})["price_risk_score"] == 5  # unchanged without the flag
+
+
+def test_a_medium_item_alone_still_scores_by_the_old_formula():
+    items = [cgroup(price=115.0, offers=prices(100.0, 100.0, 100.0)), cgroup(price=100.0, offers=prices(100.0, 100.0, 100.0))]
+    result = calculate_overall_risk_score(calculate_price_deviation([], items))
+    assert result["price_risk_score"] == 12  # (25 + 0) / 2 = 12.5, rounded by Python to 12: a price equal to the market is not "below": it stays in the denominator

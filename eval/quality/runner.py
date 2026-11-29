@@ -48,6 +48,8 @@ def prepare_environment() -> str:
     url = eval_database_url()
     os.environ["DATABASE_URL"] = url
     os.environ["REDIS_URL"] = ""
+    # the control run starts from an empty UA-ID table and is a local tool: it may ask Clarity (E1.7a policy: true locally)
+    os.environ["UA_ID_EXTERNAL_LOOKUP"] = "true"
     for path in (str(ROOT), str(BACKEND)):
         if path not in sys.path:
             sys.path.insert(0, path)

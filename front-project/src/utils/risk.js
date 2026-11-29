@@ -66,12 +66,21 @@ export const positionsGenitive = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'по�
 export function scoreBasis(risk) {
   const summary = risk?.price_summary
   if (!summary || !summary.items_total || isInsufficient(risk)) return null
-  const scored = summary.items_scored || 0
+  // E1.19: the score rests on the items that are in its denominator (not those priced below the market)
+  const inScore = summary.items_in_score ?? summary.items_scored ?? 0
   return {
-    text: `на основі ${scored} з ${summary.items_total} ${positionsGenitive(summary.items_total)}`,
-    single: scored === 1,
+    text: `на основі ${inScore} з ${summary.items_total} ${positionsGenitive(summary.items_total)}`,
+    single: inScore === 1,
     singleText: 'оцінка за однією позицією',
   }
+}
+
+// "завищення на позиціях, що становлять X % вартості позицій з відомою ціною"
+export function alarmShare(risk) {
+  const summary = risk?.price_summary
+  if (!summary || !summary.alarm_items || summary.alarm_value_share == null) return null
+  const percent = Math.round(summary.alarm_value_share * 1000) / 10
+  return `завищення на позиціях, що становлять ${String(percent).replace('.', ',')} % вартості позицій з відомою ціною`
 }
 
 // where the size of an offer's package comes from (the API's pack_source)
