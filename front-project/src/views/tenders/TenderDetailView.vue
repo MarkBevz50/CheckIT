@@ -206,36 +206,14 @@
           <div v-if="riskResult" class="risks">
             <RiskScore :risk="riskResult" :label="riskLabel" />
 
+            <PriceCoverage v-if="riskResult.price_summary" :summary="riskResult.price_summary" />
+
             <AggregateRisk
               v-if="riskResult.breakdown?.aggregate_risk"
               :aggregate="riskResult.breakdown.aggregate_risk"
             />
 
-            <ul class="risk-list">
-              <li
-                v-for="(pd, idx) in (riskResult.breakdown?.price_deviations || [])"
-                :key="'pd-' + idx"
-                class="risk-item"
-              >
-                <span :class="['risk-item__icon', `risk-${pd.risk_level}`]">
-                  <AppIcon name="alert" :size="14" />
-                </span>
-                <div class="risk-item__body">
-                  <div class="risk-item__head">
-                    <span class="risk-item__name">{{ pd.item_name }}</span>
-                    <AppBadge :variant="riskBadgeVariant(pd.risk_level)">
-                      {{ riskLevelLabel(pd.risk_level) }}
-                    </AppBadge>
-                  </div>
-                  <div v-if="pd.reason" class="risk-item__desc">{{ pd.reason }}</div>
-                  <div class="risk-item__stats num">
-                    <span v-if="pd.tender_price">Тендер: {{ formatPrice(pd.tender_price) }} ₴</span>
-                    <span v-if="pd.median_market_price">Ринок: {{ formatPrice(pd.median_market_price) }} ₴</span>
-                    <span v-if="pd.deviation_pct != null">Відхилення: {{ pd.deviation_pct }}%</span>
-                  </div>
-                </div>
-              </li>
-            </ul>
+            <PriceRiskList :items="riskResult.breakdown?.price_deviations || []" />
 
             <DocumentationFindings :findings="riskResult.documentation_findings || []" />
           </div>
@@ -290,6 +268,8 @@ import ServiceTenderDetail from '@/components/tenders/details/ServiceTenderDetai
 import WorkTenderDetail from '@/components/tenders/details/WorkTenderDetail.vue'
 import PriceTrendChart from '@/components/tenders/PriceTrendChart.vue'
 import AggregateRisk from '@/components/tenders/AggregateRisk.vue'
+import PriceCoverage from '@/components/tenders/PriceCoverage.vue'
+import PriceRiskList from '@/components/tenders/PriceRiskList.vue'
 import RiskScore from '@/components/tenders/RiskScore.vue'
 import { riskScoreText } from '@/utils/risk'
 import DocumentationFindings from '@/components/tenders/DocumentationFindings.vue'
@@ -303,6 +283,7 @@ const RISK_LABELS = {
   excluded: 'Виключено',
   unknown: 'Немає даних',
   insufficient_data: 'Недостатньо даних',
+  incomparable: 'Неспівставне',
 }
 const RISK_BADGE = {
   high: 'danger',
@@ -311,6 +292,7 @@ const RISK_BADGE = {
   excluded: 'slate',
   unknown: 'slate',
   insufficient_data: 'slate',
+  incomparable: 'slate',
 }
 
 export default {
@@ -319,7 +301,7 @@ export default {
     AppButton, AppLoader, AppIcon, AppBadge, AppTabs, AppModal, StatCard, EmptyState,
     StoreSelector, TenderTypeBadge,
     ProductTenderDetail, ServiceTenderDetail, WorkTenderDetail,
-    PriceTrendChart, AggregateRisk, DocumentationFindings, RiskScore,
+    PriceTrendChart, AggregateRisk, DocumentationFindings, RiskScore, PriceCoverage, PriceRiskList,
   },
   setup() {
     const route = useRoute()
@@ -768,89 +750,6 @@ export default {
 
 /* Risks */
 .risks { display: flex; flex-direction: column; gap: var(--space-5); }
-
-.risk-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
-.risk-item {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.risk-item:last-child { border-bottom: none; }
-
-.risk-item__icon {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-
-.risk-item__icon.risk-high { color: var(--color-danger); background: var(--color-red-50); border-color: var(--color-red-100); }
-.risk-item__icon.risk-medium { color: var(--color-warning); background: var(--color-warning-bg); border-color: var(--color-warning-border); }
-.risk-item__icon.risk-low { color: var(--color-info); background: var(--color-info-bg); border-color: var(--color-info-border); }
-.risk-item__icon.risk-excluded,
-.risk-item__icon.risk-unknown {
-  color: var(--color-text-secondary);
-  background: var(--color-bg-subtle);
-  border-color: var(--color-border);
-}
-
-.risk-item__body { flex: 1; min-width: 0; }
-
-.risk-item__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.risk-item__name {
-  font-size: var(--text-md);
-  font-weight: var(--font-semibold);
-}
-
-.risk-item__desc {
-  margin-top: 6px;
-  font-size: 13.5px;
-  color: var(--color-text-secondary);
-  line-height: 1.55;
-}
-
-.risk-item__quote {
-  margin-top: 8px;
-  padding: var(--space-3) var(--space-4);
-  border-left: 2px solid var(--color-border);
-  font-size: var(--text-sm);
-  color: var(--color-text);
-  font-style: italic;
-  background: var(--color-bg-subtle);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-}
-
-.risk-item__stats {
-  margin-top: 8px;
-  display: flex;
-  gap: var(--space-4);
-  flex-wrap: wrap;
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-}
 
 /* Error page */
 .error-page {

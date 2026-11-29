@@ -36,8 +36,8 @@ def assess_default(g):
         (111.0, [100.0], "medium", 11.0),
         (120.0, [100.0], "medium", 20.0),  # exactly 20% is still medium
         (121.0, [100.0], "high", 21.0),
-        (79.0, [100.0], "high", -21.0),  # cheaper than market is also a deviation
-        (100.0, [90.0, 100.0, 300.0], "low", 0.0),  # median, not mean
+        (79.0, [100.0], "low", -21.0),  # cheaper than the market adds no risk (E1.16: information only)
+        (100.0, [95.0, 100.0, 140.0], "low", 0.0),  # median, not mean
     ],
 )
 def test_deviation_thresholds(tender_price, market, level, deviation):
@@ -53,7 +53,7 @@ def test_median_market_price_is_reported():
 
 def test_reason_says_higher_or_lower():
     assert "вище" in assess(group(price=150.0, market=[100.0]))["reason"]
-    assert "нижче" in assess(group(price=50.0, market=[100.0]))["reason"]
+    assert "нижча" in assess(group(price=50.0, market=[100.0]))["reason"]
 
 
 def test_sale_price_wins_over_regular_price():
@@ -96,21 +96,27 @@ def test_each_group_gets_its_own_result():
     assert [r["risk_level"] for r in results] == ["low", "high"]
 
 
+def agg(groups, total, **kwargs):
+    """The aggregate with the minimum of observations lowered to 1: the older tests use a single market price."""
+    kwargs.setdefault("min_observations", 1)
+    return calculate_aggregate_risk(groups, total, **kwargs)
+
+
 # ---- calculate_aggregate_risk -----------------------------------------
 # Path "tender_prices": items carry tender prices. Path "market_only": none does, the budget is compared.
 
 def test_aggregate_without_items_is_none():
-    assert calculate_aggregate_risk([], 1000.0) is None
-    assert calculate_aggregate_risk([group(quantity=0, market=[100.0])], 1000.0) is None
+    assert agg([], 1000.0) is None
+    assert agg([group(quantity=0, market=[100.0])], 1000.0) is None
 
 
 @pytest.mark.parametrize(
     "tender_price, level",
-    [(100.0, "low"), (112.0, "low"), (113.0, "medium"), (125.0, "medium"), (126.0, "high"), (70.0, "high")],
+    [(100.0, "low"), (112.0, "low"), (113.0, "medium"), (125.0, "medium"), (126.0, "high"), (70.0, "low")]  # below the market adds no risk,
 )
 def test_aggregate_thresholds_on_tender_prices(tender_price, level):
     # market total = median 100 * quantity 10 = 1000
-    result = calculate_aggregate_risk([group(price=tender_price, quantity=10, market=[100.0])], None)
+    result = agg([group(price=tender_price, quantity=10, market=[100.0])], None)
     assert result["path"] == "tender_prices"
     assert result["risk_level"] == level
     assert result["market_total"] == 1000.0
@@ -120,7 +126,7 @@ def test_aggregate_thresholds_on_tender_prices(tender_price, level):
 def test_tender_prices_path_compares_only_items_with_an_estimate():
     # b has no estimate: its tender cost (1000) must not inflate the comparison (the E1.10 bug: +197%)
     groups = [group("a", price=100.0, quantity=1, market=[100.0]), group("b", price=1000.0, quantity=1, market=[])]
-    result = calculate_aggregate_risk(groups, 5000.0, min_coverage=0.0)
+    result = agg(groups, 5000.0, min_coverage=0.0)
     assert result["tender_total"] == 100.0
     assert result["deviation_pct"] == 0.0
     assert result["risk_level"] == "low"
@@ -128,7 +134,7 @@ def test_tender_prices_path_compares_only_items_with_an_estimate():
 
 def test_tender_prices_coverage_is_by_value_and_below_the_minimum_is_insufficient():
     groups = [group("a", price=100.0, quantity=3, market=[200.0]), group("b", price=100.0, quantity=7, market=[])]
-    result = calculate_aggregate_risk(groups, 1000.0, min_coverage=0.6)
+    result = agg(groups, 1000.0, min_coverage=0.6)
     assert result["coverage_pct"] == 30.0
     assert result["risk_level"] == "insufficient_data"
     assert "не менше 60.0%" in result["reason"]
@@ -137,11 +143,11 @@ def test_tender_prices_coverage_is_by_value_and_below_the_minimum_is_insufficien
 
 def test_tender_prices_coverage_at_the_minimum_is_enough():
     groups = [group("a", price=100.0, quantity=6, market=[100.0]), group("b", price=100.0, quantity=4, market=[])]
-    assert calculate_aggregate_risk(groups, 1000.0, min_coverage=0.6)["risk_level"] == "low"
+    assert agg(groups, 1000.0, min_coverage=0.6)["risk_level"] == "low"
 
 
 def test_tender_prices_with_a_double_price_and_full_coverage_is_high():
-    result = calculate_aggregate_risk([group(price=200.0, quantity=5, market=[100.0])], 1000.0)
+    result = agg([group(price=200.0, quantity=5, market=[100.0])], 1000.0)
     assert result["risk_level"] == "high"
     assert result["deviation_pct"] == 100.0
 
@@ -149,7 +155,7 @@ def test_tender_prices_with_a_double_price_and_full_coverage_is_high():
 def test_market_only_path_when_no_item_has_a_tender_price():
     groups = [group("a", price=None, source="unknown", quantity=10, market=[100.0]),
               group("b", price=None, source="unknown", quantity=5, market=[200.0])]
-    result = calculate_aggregate_risk(groups, 3000.0)
+    result = agg(groups, 3000.0)
     assert result["path"] == "market_only"
     assert result["market_total"] == 2000.0
     assert result["deviation_pct"] == 50.0
@@ -160,7 +166,7 @@ def test_market_only_path_when_no_item_has_a_tender_price():
 def test_market_only_path_needs_an_estimate_for_every_item():
     groups = [group("a", price=None, source="unknown", quantity=10, market=[100.0]),
               group("b", price=None, source="unknown", quantity=5, market=[])]
-    result = calculate_aggregate_risk(groups, 3000.0)
+    result = agg(groups, 3000.0)
     assert result["path"] == "market_only"
     assert result["risk_level"] == "insufficient_data"
     assert result["items_with_estimate"] == 1 and result["items_total"] == 2
@@ -169,28 +175,28 @@ def test_market_only_path_needs_an_estimate_for_every_item():
 
 @pytest.mark.parametrize("budget", [None, 0, -1])
 def test_market_only_path_needs_a_budget(budget):
-    result = calculate_aggregate_risk([group(price=None, source="unknown", quantity=2, market=[100.0])], budget)
+    result = agg([group(price=None, source="unknown", quantity=2, market=[100.0])], budget)
     assert result["path"] == "market_only"
     assert result["risk_level"] == "insufficient_data"
 
 
 def test_market_estimate_prices_are_not_tender_prices():
     # an old imported market_estimate price is not a tender price: the item goes to the market_only path
-    result = calculate_aggregate_risk([group(price=9999.0, source="market_estimate", quantity=1, market=[100.0])], 100.0)
+    result = agg([group(price=9999.0, source="market_estimate", quantity=1, market=[100.0])], 100.0)
     assert result["path"] == "market_only"
 
 
 def test_aggregate_says_that_the_vat_basis_is_not_normalized():
-    result = calculate_aggregate_risk([group(quantity=1, market=[100.0])], None)
+    result = agg([group(quantity=1, market=[100.0])], None)
     assert result["vat_basis_normalized"] is False
     assert "ПДВ" in result["vat_note"]
 
 
 def test_aggregate_reason_texts():
     groups = lambda price: [group(price=price, quantity=1, market=[100.0])]  # noqa: E731
-    assert "вищий" in calculate_aggregate_risk(groups(150.0), None)["reason"]
-    assert "нижчий" in calculate_aggregate_risk(groups(50.0), None)["reason"]
-    assert "співпадає" in calculate_aggregate_risk(groups(100.0), None)["reason"]
+    assert "вищий" in agg(groups(150.0), None)["reason"]
+    assert "нижчий" in agg(groups(50.0), None)["reason"]
+    assert "співпадає" in agg(groups(100.0), None)["reason"]
 
 
 # ---- calculate_overall_risk_score -------------------------------------
@@ -307,7 +313,7 @@ def test_documentation_findings_add_points_when_the_flag_is_on():
 
 
 def test_insufficient_aggregate_adds_no_points_and_gives_insufficient_level():
-    aggregate = calculate_aggregate_risk(
+    aggregate = agg(
         [group("a", price=100.0, quantity=1, market=[300.0]), group("b", price=900.0, quantity=1, market=[])], 1000.0
     )
     assert aggregate["risk_level"] == "insufficient_data"
@@ -317,7 +323,7 @@ def test_insufficient_aggregate_adds_no_points_and_gives_insufficient_level():
 
 
 def test_aggregate_with_enough_data_still_gives_a_normal_level():
-    aggregate = calculate_aggregate_risk([group(price=200.0, quantity=1, market=[100.0])], None)
+    aggregate = agg([group(price=200.0, quantity=1, market=[100.0])], None)
     result = calculate_overall_risk_score([], None, aggregate)
     assert result["price_risk_score"] == 40
     assert result["risk_level"] == "medium"
@@ -344,7 +350,7 @@ def test_a_market_estimate_item_does_not_expose_a_tender_price():
 
 
 def test_a_contract_price_counts_as_a_tender_price_in_the_aggregate():
-    result = calculate_aggregate_risk([group(price=200.0, source="contract", quantity=5, market=[100.0])], None)
+    result = agg([group(price=200.0, source="contract", quantity=5, market=[100.0])], None)
     assert result["path"] == "tender_prices"
     assert result["risk_level"] == "high"
 
@@ -435,11 +441,11 @@ def test_the_rate_estimate_is_marked_approximate_and_unknown_is_marked_inexact()
 
 
 def test_the_aggregate_compares_in_the_vat_basis_and_reports_it():
-    exact = calculate_aggregate_risk([vat_group("contract_factor", factor=1.2)], None)
+    exact = agg([vat_group("contract_factor", factor=1.2)], None)
     assert exact["deviation_pct"] == 0.0 and exact["vat_basis_normalized"] is True and exact["vat_approximate"] is False
-    approx = calculate_aggregate_risk([vat_group("rate_estimate")], None)
+    approx = agg([vat_group("rate_estimate")], None)
     assert approx["deviation_pct"] == 0.0 and approx["vat_approximate"] is True and "неплатником" in approx["vat_note"]
-    unknown = calculate_aggregate_risk([vat_group("unknown")], None)
+    unknown = agg([vat_group("unknown")], None)
     assert unknown["vat_basis_normalized"] is False and unknown["vat_unknown_count"] == 1
 
 
@@ -454,8 +460,141 @@ def market_only_group():
 )
 def test_the_market_only_budget_is_brought_to_the_price_with_vat(vat_included, budget_compared, approximate, normalized):
     # market total 1000; the budget is 1200 with VAT, or 1200 without VAT (1440 with 20% VAT, approximate), or unknown
-    result = calculate_aggregate_risk([market_only_group()], 1200.0, tender_vat_included=vat_included)
+    result = agg([market_only_group()], 1200.0, tender_vat_included=vat_included)
     assert result["path"] == "market_only"
     assert result["tender_total"] == budget_compared
     assert result["vat_approximate"] is approximate
     assert result["vat_basis_normalized"] is normalized
+
+
+# ---- E1.16: comparability guards ---------------------------------------------
+
+def cgroup(price=100.0, unit="кілограм", offers=(), quantity=1, source="tender"):
+    """offers: (price, title) pairs."""
+    g = group(price=price, quantity=quantity, source=source)
+    g["tender_item"]["unit_name"] = unit
+    g["tender_item"]["price_vat_basis"] = "included"
+    g["matches"] = [{"price": p, "title": title} for p, title in offers]
+    return g
+
+
+def prices(*values, title="Борошно"):
+    return [(v, title) for v in values]
+
+
+def one(g, **kwargs):
+    return calculate_price_deviation([], [g], **kwargs)[0]
+
+
+def test_a_price_below_the_market_adds_no_risk_and_is_marked_as_information():
+    # 40 against a market of 100: -60% (abs() used to make it "high"); the ratio is 2.5, below the limit of 5
+    result = one(cgroup(price=40.0, offers=prices(100.0, 100.0, 100.0)))
+    assert result["risk_level"] == "low" and result["below_market"] is True
+    assert result["deviation_pct"] == -60.0
+    assert "не ознака завищення" in result["reason"] and "розбіжність одиниць" in result["reason"]
+    assert calculate_overall_risk_score([result])["price_risk_score"] == 0
+
+
+def test_a_price_above_the_market_still_scores():
+    result = one(cgroup(price=160.0, offers=prices(100.0, 100.0, 100.0)))
+    assert result["risk_level"] == "high" and "below_market" not in result
+
+
+def test_unit_mismatch_excludes_the_item_when_too_few_comparable_offers_remain():
+    # a roll of 20 m2 and a roll of 50 m2 are priced per roll, the tender per m2
+    offers = [(428.0, "Мембрана 20 кв.м"), (1149.0, "Мембрана 50 м2"), (990.0, "Мембрана 30 кв.м")]
+    result = one(cgroup(price=24.5, unit="метр квадратний", offers=offers))
+    assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "unit_mismatch"
+    assert "перевірте одиниці" in result["reason"]
+    assert calculate_overall_risk_score([result])["price_risk_score"] == 0
+
+
+def test_unit_mismatched_offers_are_dropped_and_the_rest_decide():
+    offers = prices(100.0, 100.0, 100.0) + [(350.0, "Борошно 350 г")]  # per kg tender: the 350 g pack is dropped
+    result = one(cgroup(price=100.0, offers=offers))
+    assert result["risk_level"] == "low" and result["observations"] == 3
+
+
+def test_too_few_offers_overall_is_insufficient_data_not_a_unit_mismatch():
+    result = one(cgroup(price=100.0, offers=[(100.0, "Борошно 350 г"), (110.0, "Борошно 350 г")]))
+    assert result["risk_level"] == "insufficient_data"
+
+
+@pytest.mark.parametrize("tender_price, deviation", [(520.0, 420.0), (16.0, -84.0)])
+def test_a_gap_of_more_than_5_times_in_either_direction_is_incomparable(tender_price, deviation):
+    result = one(cgroup(price=tender_price, offers=prices(100.0, 100.0, 100.0)))
+    assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "ratio_exceeded"
+    assert "понад 5 разів" in result["reason"]
+    assert result["deviation_pct"] == pytest.approx(tender_price - 100.0, abs=0.2)
+
+
+def test_a_gap_of_exactly_5_times_is_still_compared():
+    assert one(cgroup(price=500.0, offers=prices(100.0, 100.0, 100.0)))["risk_level"] == "high"
+
+
+def test_a_heterogeneous_market_is_not_scored():
+    # prices 100, 200, 300: the coefficient of variation is 50%, above 33%
+    result = one(cgroup(price=210.0, offers=prices(100.0, 200.0, 300.0)))
+    assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "market_heterogeneous"
+    assert "сильно різняться" in result["reason"] and "50%" in result["reason"]
+
+
+def test_a_homogeneous_market_is_scored():
+    # 100, 110, 120: CV about 9%
+    assert one(cgroup(price=150.0, offers=prices(100.0, 110.0, 120.0)))["risk_level"] == "high"
+
+
+def test_the_limits_are_configurable():
+    g = cgroup(price=210.0, offers=prices(100.0, 200.0, 300.0))
+    assert one(g, max_cv=0.6)["risk_level"] != "incomparable"
+    g = cgroup(price=300.0, offers=prices(100.0, 100.0, 100.0))
+    assert one(g, max_ratio=10.0)["risk_level"] == "high"
+
+
+def test_the_summary_says_how_many_items_were_scored_and_why_the_others_were_not():
+    items = [
+        cgroup(price=160.0, offers=prices(100.0, 100.0, 100.0)),                       # scored, high
+        cgroup(price=40.0, offers=prices(100.0, 100.0, 100.0)),                        # scored, below the market
+        cgroup(price=600.0, offers=prices(100.0, 100.0, 100.0)),                       # ratio
+        cgroup(price=210.0, offers=prices(100.0, 200.0, 300.0)),                       # heterogeneous
+        cgroup(price=100.0, offers=prices(100.0)),                                     # insufficient
+        group(price=None, source="unknown", market=[100.0]),                           # no price
+    ]
+    summary = calculate_overall_risk_score(calculate_price_deviation([], items))["price_summary"]
+    assert summary["items_total"] == 6 and summary["items_scored"] == 2 and summary["items_below_market"] == 1
+    assert summary["items_excluded"] == {"ratio_exceeded": 1, "market_heterogeneous": 1}
+    assert summary["items_insufficient"] == 1 and summary["items_without_price"] == 1
+
+
+# aggregate
+
+def test_the_aggregate_counts_coverage_after_the_exclusions_and_lists_them():
+    comparable = cgroup(price=100.0, quantity=6, offers=prices(100.0, 100.0, 100.0))
+    heterogeneous = cgroup(price=100.0, quantity=4, offers=prices(100.0, 200.0, 300.0))
+    result = calculate_aggregate_risk([comparable, heterogeneous], None, min_coverage=0.7)
+    # only 600 of the 1000 tender cost has a comparable estimate: 60% is below the 70% minimum
+    assert result["coverage_pct"] == 60.0 and result["risk_level"] == "insufficient_data"
+    assert result["items_excluded"] == {"market_heterogeneous": 1}
+
+
+def test_the_aggregate_excludes_a_unit_mismatch_and_a_huge_gap():
+    ok = cgroup(price=100.0, quantity=1, offers=prices(100.0, 100.0, 100.0))
+    gap = cgroup(price=1.0, quantity=1, offers=prices(100.0, 100.0, 100.0))
+    mismatch = cgroup(price=5.0, unit="метр квадратний", quantity=1, offers=[(400.0, "Мембрана 20 кв.м")] * 3)
+    result = calculate_aggregate_risk([ok, gap, mismatch], None, min_coverage=0.0)
+    assert result["items_excluded"] == {"ratio_exceeded": 1, "unit_mismatch": 1}
+    assert result["items_with_estimate"] == 1
+
+
+def test_a_budget_below_the_market_is_information_not_risk():
+    result = calculate_aggregate_risk([cgroup(price=40.0, quantity=10, offers=prices(100.0, 100.0, 100.0))], None)
+    assert result["risk_level"] == "low" and result["below_market"] is True
+    assert result["deviation_pct"] == -60.0 and "не ознака завищення" in result["reason"]
+    assert calculate_overall_risk_score([], None, result)["price_risk_score"] == 5
+
+
+def test_the_ratio_rule_does_not_apply_to_the_market_only_budget():
+    # without item prices there is no tender price to compare an item with; only the budget vs the market sum
+    g = cgroup(price=None, source="unknown", quantity=10, offers=prices(100.0, 100.0, 100.0))
+    result = calculate_aggregate_risk([g], 8000.0, tender_vat_included=True)
+    assert result["path"] == "market_only" and result["risk_level"] == "high"
