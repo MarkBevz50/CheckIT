@@ -8,6 +8,7 @@
 const LABELS = {
   tender: 'тендер',
   market_estimate: 'ринок',
+  contract: 'договір',
   manual: 'введено',
   unknown: '—',
 }
@@ -15,6 +16,7 @@ const LABELS = {
 const TITLES = {
   tender: 'Ціна з тендерної документації',
   market_estimate: 'Оцінка на основі актуальних цін магазинів',
+  contract: 'Ціна позиції з договору за тендером',
   manual: 'Ціну введено вручну',
   unknown: 'Ціна не вказана',
 }
@@ -53,6 +55,11 @@ export default {
 .price-source--market_estimate {
   background: var(--color-info-bg);
   color: var(--color-info);
+}
+
+.price-source--contract {
+  background: var(--color-green-50);
+  color: var(--color-primary);
 }
 
 .price-source--manual {

@@ -11,6 +11,7 @@ Endpoints:
   POST   /tenders/{id}/analyze  — run price comparison for product tenders
 """
 
+import asyncio
 import logging
 from typing import List, Optional
 
@@ -231,7 +232,7 @@ async def import_from_prozorro(
     current_user: User = Depends(get_current_user),
 ):
     """Import a tender from Prozorro API and auto-classify its type."""
-    from app.prozorro_functionality.prozorro import get_contract, get_contract_info
+    from app.prozorro_functionality.prozorro import get_contract, get_contract_info, get_contract_item_prices
     from app.routers.prozorro_router import convert_ua_to_hex_id
 
     # Duplicates are checked among the caller's own tenders only (E0.14)
@@ -291,34 +292,6 @@ async def import_from_prozorro(
         price = _safe_float(raw_price, default=0.0)
         return (price, "tender") if price > 0 else (None, None)
 
-    async def _market_estimate(name: str):
-        """Search the market for a proxy unit price. Returns float median or None."""
-        if not name:
-            return None
-        try:
-            from app.services.parser_service import search_products_async
-            import statistics
-
-            products = await search_products_async(
-                product_name=name,
-                stores=["rozetka", "silpo", "epicentr"],
-                n=3,
-                fast_parse=True,
-                ignore_price_format=False,
-            )
-            prices = []
-            for p in products:
-                raw = p.get("price_on_sale") or p.get("price")
-                val = _safe_float(raw)
-                if val > 0:
-                    prices.append(val)
-            if not prices:
-                return None
-            return round(statistics.median(prices), 2)
-        except Exception as e:
-            logger.warning(f"Market estimate failed for '{name[:60]}': {e}")
-            return None
-
     # Calculate total
     total_amount = sum(
         _safe_float(item.get("unit_price")) * _safe_float(item.get("quantity"), default=1.0)
@@ -342,23 +315,36 @@ async def import_from_prozorro(
         user_id=user_id,
     )
 
-    # Build items with 3-step price fallback:
-    #   1. tender document / Prozorro JSON  → price_source = 'tender'
-    #   2. live market median (proxy)       → price_source = 'market_estimate'
-    #   3. nothing usable                   → price = None, source = 'unknown'
-    fallback_stats = {"tender": 0, "market_estimate": 0, "unknown": 0}
-    for raw in raw_items:
-        name = raw.get("name") or ""
-        price, source = _price_from_raw(raw)
+    # Price of every item, in this order of precedence (E1.11):
+    #   1. the item's own price in the tender        -> price_source = 'tender'
+    #   2. the item's price in the tender's contract -> price_source = 'contract'
+    #   3. a price derived from the lot total (the tender has ONE item) -> price_source = 'tender'
+    #   4. nothing usable                             -> price = None, price_source = 'unknown'
+    # A market estimate is never written as a price: it used to make the tender budget compare with itself.
+    contract_prices = {}
+    if any(_price_from_raw(r)[1] is None or r.get("price_derived") for r in raw_items):
+        contract_prices = await asyncio.to_thread(get_contract_item_prices, contract)
 
-        if source is None:
-            estimated = await _market_estimate(name)
-            if estimated is not None:
-                price = estimated
-                source = "market_estimate"
-            else:
-                price = None
-                source = "unknown"
+    fallback_stats = {"tender": 0, "contract": 0, "unknown": 0}
+    skipped_items = []
+    for position, raw in enumerate(raw_items, start=1):
+        name = (raw.get("name") or "").strip()
+        if not name:
+            skipped_items.append({"position": position, "name": "", "reason": "позиція без назви"})
+            continue
+
+        own_price, own_source = _price_from_raw(raw)
+        derived = bool(raw.get("price_derived"))
+        vat_included = raw.get("vat_included")
+        if own_source and not derived:
+            price, source = own_price, "tender"
+        elif raw.get("id") in contract_prices:
+            price, vat_included = contract_prices[raw["id"]]
+            source = "contract"
+        elif own_source:
+            price, source = own_price, "tender"
+        else:
+            price, source, vat_included = None, "unknown", None
 
         fallback_stats[source] += 1
 
@@ -368,6 +354,7 @@ async def import_from_prozorro(
             unit_name=_fit(raw.get("unit_name") or "од.", 50),
             unit_price=price,
             price_source=source,
+            price_vat_included=vat_included if isinstance(vat_included, bool) else None,
         )
 
         # Set type-specific fields based on classification
@@ -378,9 +365,7 @@ async def import_from_prozorro(
 
         tender.items.append(item)
 
-    # If tender.total_amount was derived from per-item prices but some items
-    # were filled from market estimates, recalculate so the aggregate reflects
-    # whatever data we ended up with. Estimates are already numeric.
+    # If tender.total_amount could not be derived from the tender prices, sum the prices that were found.
     if tender.total_amount in (0, 0.0, None):
         total_amount = sum(
             (it.unit_price or 0) * (it.quantity or 0) for it in tender.items
@@ -396,9 +381,10 @@ async def import_from_prozorro(
         f"Imported tender #{tender.id} from Prozorro ({prozorro_id}), "
         f"type={tender_type.value}, items={len(tender.items)}, "
         f"price_sources=tender:{fallback_stats['tender']}/"
-        f"market:{fallback_stats['market_estimate']}/"
-        f"unknown:{fallback_stats['unknown']}"
+        f"contract:{fallback_stats['contract']}/"
+        f"unknown:{fallback_stats['unknown']}, skipped={len(skipped_items)}"
     )
+    tender.skipped_items = skipped_items  # not stored: only the response of this import shows them
     return tender
 
 

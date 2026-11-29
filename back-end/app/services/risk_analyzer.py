@@ -45,7 +45,7 @@ def calculate_price_deviation(
         if price_source == "market_estimate":
             results.append({
                 "item_name": item_name,
-                "tender_price": tender_item.get("unit_price"),
+                "tender_price": None,  # not a tender price: the screen must not show "Тендер: X ₴"
                 "median_market_price": None,
                 "deviation_pct": None,
                 "risk_level": "excluded",
@@ -317,7 +317,7 @@ def calculate_aggregate_risk(
         quantity = _positive_float(item.get("quantity"))
         if quantity is None:
             continue
-        has_tender_price = item.get("price_source", "tender") == "tender"
+        has_tender_price = item.get("price_source", "tender") in ("tender", "contract")
         unit_price = _positive_float(item.get("unit_price")) if has_tender_price else None
         market_price = _market_unit_price(group.get("matches", []))
         rows.append((quantity, unit_price, market_price))

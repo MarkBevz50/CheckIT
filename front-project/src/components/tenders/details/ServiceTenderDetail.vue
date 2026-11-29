@@ -24,7 +24,7 @@
             <td>{{ item.unit_name }}</td>
             <td class="num col-num">
               <span v-if="item.unit_price != null">{{ formatPrice(item.unit_price) }}</span>
-              <span v-else class="dim">—</span>
+              <span v-else class="dim" data-test="no-price">не вказана</span>
               <PriceSourceBadge :source="item.price_source" />
             </td>
             <td>{{ formatPeriod(item.period_start, item.period_end) }}</td>

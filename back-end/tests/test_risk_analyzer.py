@@ -327,3 +327,17 @@ def test_eval_report_uses_the_same_coverage_threshold_as_the_settings():
     from quality import metrics
 
     assert metrics.AGGREGATE_MIN_COVERAGE == Settings.model_fields["aggregate_min_coverage"].default
+
+
+# ---- E1.11: market estimates and contract prices ----------------------------
+
+def test_a_market_estimate_item_does_not_expose_a_tender_price():
+    result = assess(group(price=77.0, source="market_estimate", market=[100.0]))
+    assert result["risk_level"] == "excluded"
+    assert result["tender_price"] is None  # the screen must not show "Тендер: 77 ₴" for a price that is not the tender's
+
+
+def test_a_contract_price_counts_as_a_tender_price_in_the_aggregate():
+    result = calculate_aggregate_risk([group(price=200.0, source="contract", quantity=5, market=[100.0])], None)
+    assert result["path"] == "tender_prices"
+    assert result["risk_level"] == "high"

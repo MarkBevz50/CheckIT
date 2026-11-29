@@ -193,7 +193,7 @@ PYTHONPATH=..:. uvicorn app.main:app --reload --port 8000
 ## Конвенції
 
 - Бекенд повністю async; блокувальні виклики (парсери на `requests`, OCR) зараз обгорнуті в `asyncio.to_thread`.
-- Ціна позиції має `price_source`: `tender` | `market_estimate` | `manual` | `unknown`; `unknown` не йде в ризик-аналіз.
+- Ціна позиції має `price_source`: `tender` | `contract` (ціна з договору за тендером) | `market_estimate` (старі рядки, імпорт її більше не пише) | `manual` | `unknown`; `unknown` не йде в ризик-аналіз. `price_vat_included` зберігає прапорець ПДВ ціни.
 - Тип тендера: `product` | `service` | `work` | `mixed`; одна таблиця `tender_items` з nullable-полями під тип + `extra_data` JSON.
 - У текстах інтерфейсу — «ознаки ризику», а не «корупція».
 - Не коммітити `*.log`, тимчасові PDF (`prozorro_functionality/temp_pdf/`) та `.env`.
