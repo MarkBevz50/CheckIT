@@ -363,6 +363,8 @@ async def import_from_prozorro(
             quantity=_safe_float(raw.get("quantity"), default=1.0),
             unit_name=_fit(raw.get("unit_name") or "од.", 50),
             unit_code=_fit(raw.get("unit_code"), 10) if raw.get("unit_code") else None,
+            dk_code=_fit(raw.get("classification_id"), 50) if raw.get("classification_id") else None,
+            extra_data={"classification_scheme": raw["classification_scheme"]} if raw.get("classification_scheme") else None,
             unit_price=price,
             price_source=source,
             price_vat_included=_flag(vat_included),
