@@ -76,6 +76,16 @@ export const useTendersStore = defineStore('tenders', () => {
     }
   }
 
+  // the user's own tender imported under this number (the import answers 409 when it already exists), or null
+  async function findByProzorroId(prozorroId) {
+    try {
+      const { data } = await apiClient.get('/tenders/', { params: { prozorro_id: prozorroId, limit: 1 } })
+      return data?.[0] || null
+    } catch {
+      return null
+    }
+  }
+
   async function deleteTender(id) {
     try {
       await apiClient.delete(`/tenders/${id}`)
@@ -174,6 +184,7 @@ export const useTendersStore = defineStore('tenders', () => {
     fetchTenders,
     fetchTender,
     importFromProzorro,
+    findByProzorroId,
     deleteTender,
     analyzeTender,
     fetchPriceHistory,

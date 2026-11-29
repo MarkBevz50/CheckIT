@@ -37,6 +37,7 @@ export default {
 
 <style scoped>
 .app-btn {
+  min-height: var(--touch-target);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -82,7 +83,7 @@ export default {
   width: var(--btn-icon-size, 36px);
 }
 
-.app-btn--sm.app-btn--icon { width: 28px; }
+.app-btn--sm.app-btn--icon { width: var(--touch-target); }
 .app-btn--lg.app-btn--icon { width: 44px; }
 
 /* Variants */

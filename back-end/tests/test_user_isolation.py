@@ -318,3 +318,14 @@ def test_a_tender_with_a_title_longer_than_the_column_is_imported_not_a_500(clie
     tender = response.json()
     assert len(tender["title"]) <= 500 and tender["title"].endswith("…")
     assert all(len(item["name"]) <= 500 for item in tender["items"])
+
+
+def test_the_list_can_be_filtered_by_the_prozorro_id_and_only_among_own_tenders(client, world):
+    payload = {"tender_type": "product", "prozorro_id": "UA-FILTER-0001", "title": "Для фільтра", "total_amount": 20.0,
+               "items": [{"name": "Товар", "quantity": 2, "unit_name": "шт", "unit_price": 10.0}]}
+    assert client.post("/tenders/", json=payload, headers=auth(world["token_a"])).status_code == 201
+
+    found = client.get("/tenders/", params={"prozorro_id": "UA-FILTER-0001"}, headers=auth(world["token_a"])).json()
+    assert [t["prozorro_id"] for t in found] == ["UA-FILTER-0001"]
+    assert client.get("/tenders/", params={"prozorro_id": "UA-FILTER-0001"}, headers=auth(world["token_b"])).json() == []
+    assert client.get("/tenders/", params={"prozorro_id": "UA-NOBODY"}, headers=auth(world["token_a"])).json() == []
