@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     aggregate_min_coverage: float = 0.6
     # Minimum number of market prices under a per-item deviation for it to score (E1.13; the threshold of E4.6).
     price_min_observations: int = 3
+    # Standard VAT rate: used only to bring an item or budget price WITHOUT VAT to a price with VAT when the contract
+    # does not say it (amount / amountNet); the comparison is then marked approximate (E1.8).
+    vat_rate: float = 0.20
     # Precision of the documentation analysis (share of true findings among labeled ones) below which findings stay
     # out of the overall score. A documented threshold; switching is manual through doc_findings_in_score.
     doc_findings_min_precision: float = 0.7

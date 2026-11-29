@@ -21,8 +21,9 @@ def calculate_price_deviation(
     tender_items: List[Dict[str, Any]],
     matched_items: List[Dict[str, Any]],
     min_observations: int = 3,
+    vat_rate: float = 0.20,
 ) -> List[Dict[str, Any]]:
-    """Compare tender unit prices with median market prices from store data.
+    """Compare tender unit prices (brought to the price WITH VAT, see ``price_with_vat``) with median store prices.
 
     A deviation scores only when it rests on at least ``min_observations`` market prices (the same threshold as the
     market estimate of E4.6); with fewer the item gets ``insufficient_data``: the deviation is shown as a reference
@@ -122,6 +123,13 @@ def calculate_price_deviation(
             })
             continue
 
+        # the tender price in the basis of the stores: with VAT, as it is really paid (E1.8)
+        tender_price_net = tender_price
+        tender_price, vat_basis, vat_approximate = price_with_vat(tender_price, tender_item, vat_rate)
+        vat_text = {
+            "unknown": " (база ПДВ невідома, порівняння неточне)",
+        }.get(vat_basis, " (ціну без ПДВ перераховано за ставкою, порівняння наближене)" if vat_approximate else "")
+
         median_price = statistics.median(market_prices)
         if median_price <= 0:
             results.append({
@@ -139,14 +147,16 @@ def calculate_price_deviation(
         if len(market_prices) < min_observations:
             results.append({
                 "item_name": item_name,
-                "tender_price": tender_price,
+                "tender_price": tender_price_net,
+                "tender_price_with_vat": round(tender_price, 2),
+                "price_basis": vat_basis,
                 "median_market_price": round(median_price, 2),
                 "deviation_pct": deviation_pct,
                 "observations": len(market_prices),
                 "risk_level": "insufficient_data",
                 "reason": (
                     f"Недостатньо даних: {len(market_prices)} із {min_observations} потрібних спостережень, "
-                    f"відхилення {deviation_pct}% подано лише як довідку"
+                    f"відхилення {deviation_pct}% подано лише як довідку{vat_text}"
                 ),
             })
             continue
@@ -160,14 +170,16 @@ def calculate_price_deviation(
 
         results.append({
             "item_name": item_name,
-            "tender_price": tender_price,
+            "tender_price": tender_price_net,
+            "tender_price_with_vat": round(tender_price, 2),
+            "price_basis": vat_basis,
             "median_market_price": round(median_price, 2),
             "deviation_pct": deviation_pct,
             "observations": len(market_prices),
             "risk_level": risk_level,
             "reason": (
                 f"Тендерна ціна {'вище' if deviation_pct > 0 else 'нижче'} "
-                f"ринкової на {abs(deviation_pct)}%"
+                f"ринкової на {abs(deviation_pct)}%{vat_text}"
             ),
         })
 
@@ -276,17 +288,57 @@ async def analyze_discriminatory_requirements(specification_text: str) -> Option
         return None
 
 
-VAT_NOTE = (
-    "База ПДВ не врахована (нормалізація в E1.8): різниця до 20 % може бути лише через податок."
-)
-
-
 def _positive_float(value) -> Optional[float]:
     try:
         number = float(value)
     except (ValueError, TypeError):
         return None
     return number if number > 0 else None
+
+
+def price_with_vat(price: float, item: Dict[str, Any], vat_rate: float = 0.20):
+    """Bring a tender item price to the price the state actually pays, i.e. with VAT (E1.8).
+
+    Principle: stores show prices with VAT, so we compare the price per unit that is really paid. Returns
+    ``(price with VAT, basis, approximate)``; the basis comes from the import (``price_vat_basis``):
+
+    * ``included``: the price already has VAT, unchanged
+    * ``contract_factor``: without VAT, the supplier charges it; multiplied by amount / amountNet of the contract
+    * ``no_vat_payer``: amount == amountNet in the contract, the supplier does not pay VAT, so the price IS the price
+      paid and is NOT multiplied
+    * ``rate_estimate``: without VAT and no contract: multiplied by (1 + vat_rate); approximate (the participant may
+      not be a VAT payer)
+    * ``unknown``: no VAT flag in the data: compared as it is, the comparison is inexact
+
+    Rows saved before E1.8 have no basis: it is derived from ``price_vat_included``.
+    """
+    basis = item.get("price_vat_basis")
+    if basis is None:
+        flag = item.get("price_vat_included")
+        basis = "included" if flag is True else "rate_estimate" if flag is False else "unknown"
+    if basis == "contract_factor" and _positive_float(item.get("price_vat_factor")):
+        return price * float(item["price_vat_factor"]), basis, False
+    if basis == "contract_factor":  # a factor was promised but is missing: do not guess
+        return price, "unknown", False
+    if basis == "rate_estimate":
+        return price * (1 + vat_rate), basis, True
+    if basis in ("included", "no_vat_payer"):
+        return price, basis, False
+    return price, "unknown", False
+
+
+def _vat_note(unknown: int, approximate: int, vat_rate: float) -> str:
+    notes = []
+    if unknown:
+        notes.append(f"База ПДВ невідома для {unknown} з порівнюваних цін: порівняння неточне.")
+    if approximate:
+        notes.append(
+            f"Ціни без ПДВ перераховано за ставкою {vat_rate * 100:g} %: порівняння наближене "
+            "(учасник може бути неплатником ПДВ)."
+        )
+    if not notes:
+        notes.append("Усі ціни порівняно в одній базі: з ПДВ, фактично сплачена ціна за одиницю.")
+    return " ".join(notes)
 
 
 def _market_unit_price(matches: List[Dict[str, Any]]) -> Optional[float]:
@@ -318,16 +370,19 @@ def calculate_aggregate_risk(
     matched_items: List[Dict[str, Any]],
     tender_total: Optional[float],
     min_coverage: float = 0.6,
+    vat_rate: float = 0.20,
+    tender_vat_included: Optional[bool] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Compare the tender's cost with the market estimate of the same items (E1.10).
+    """Compare the tender's cost with the market estimate of the same items (E1.10), in one VAT basis (E1.8).
 
     Two paths, reported in ``path``:
 
-    * ``tender_prices``: items that carry a tender price (``price_source = tender``). The tender cost
-      (unit price x quantity) of the items WITH a market estimate is compared with the market cost of
+    * ``tender_prices``: items that carry a tender price (``price_source`` tender or contract). The tender cost
+      (unit price with VAT x quantity) of the items WITH a market estimate is compared with the market cost of
       those same items. Coverage is the share of the priced items' tender cost that has an estimate.
     * ``market_only``: no item has a tender price (typical for open tenders). The tender budget is compared with
-      the sum of market price x quantity, and only when EVERY item has a market estimate.
+      the sum of market price x quantity, and only when EVERY item has a market estimate. A budget without VAT is
+      multiplied by (1 + vat_rate) and the comparison is marked approximate.
 
     A coverage below ``min_coverage`` gives ``insufficient_data``: no score, the coverage is shown. Returns
     ``None`` when there are no items to compare at all.
@@ -340,42 +395,56 @@ def calculate_aggregate_risk(
             continue
         has_tender_price = item.get("price_source", "tender") in ("tender", "contract")
         unit_price = _positive_float(item.get("unit_price")) if has_tender_price else None
+        basis, approximate = None, False
+        if unit_price is not None:
+            unit_price, basis, approximate = price_with_vat(unit_price, item, vat_rate)
         market_price = _market_unit_price(group.get("matches", []))
-        rows.append((quantity, unit_price, market_price))
+        rows.append((quantity, unit_price, market_price, basis, approximate))
     if not rows:
         return None
 
     priced = [r for r in rows if r[1] is not None]
+    unknown = approximate_count = 0
     if priced:
         path = "tender_prices"
-        total_value = sum(q * p for q, p, _ in priced)
+        total_value = sum(q * p for q, p, _, _, _ in priced)
         estimated = [r for r in priced if r[2] is not None]
-        tender_part = sum(q * p for q, p, _ in estimated)
-        market_total = sum(q * m for q, _, m in estimated)
+        tender_part = sum(q * p for q, p, _, _, _ in estimated)
+        market_total = sum(q * m for q, _, m, _, _ in estimated)
         coverage = tender_part / total_value if total_value else 0.0
         compared_tender = tender_part
         items_total, items_with_estimate = len(priced), len(estimated)
-        basis = "value"
+        basis_kind = "value"
         subject = "Тендерна вартість позицій з ринковою оцінкою"
+        unknown = sum(1 for r in estimated if r[3] == "unknown")
+        approximate_count = sum(1 for r in estimated if r[4])
     else:
         path = "market_only"
         estimated = [r for r in rows if r[2] is not None]
-        market_total = sum(q * m for q, _, m in estimated)
+        market_total = sum(q * m for q, _, m, _, _ in estimated)
         items_total, items_with_estimate = len(rows), len(estimated)
         coverage = items_with_estimate / items_total
-        basis = "items"
+        basis_kind = "items"
         compared_tender = _positive_float(tender_total)
         subject = "Тендерний бюджет"
+        if compared_tender is not None:
+            if tender_vat_included is False:
+                compared_tender *= 1 + vat_rate
+                approximate_count = 1
+            elif tender_vat_included is None:
+                unknown = 1
 
     result: Dict[str, Any] = {
         "path": path,
-        "coverage_basis": basis,
+        "coverage_basis": basis_kind,
         "coverage_pct": round(coverage * 100, 1),
         "min_coverage_pct": round(min_coverage * 100, 1),
         "items_with_estimate": items_with_estimate,
         "items_total": items_total,
-        "vat_basis_normalized": False,
-        "vat_note": VAT_NOTE,
+        "vat_basis_normalized": unknown == 0,
+        "vat_approximate": approximate_count > 0,
+        "vat_unknown_count": unknown,
+        "vat_note": _vat_note(unknown, approximate_count, vat_rate),
         "tender_total": round(compared_tender, 2) if compared_tender else None,
         "market_total": round(market_total, 2) if market_total else None,
         "deviation_pct": None,

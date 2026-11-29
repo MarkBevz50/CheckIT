@@ -3,6 +3,7 @@
 import pytest
 
 from app.services.risk_analyzer import (
+    price_with_vat,
     calculate_aggregate_risk,
     calculate_overall_risk_score,
     calculate_price_deviation,
@@ -382,3 +383,79 @@ def test_the_eval_report_uses_the_same_minimum_as_the_settings():
     from quality import metrics
 
     assert metrics.MIN_OBSERVATIONS == Settings.model_fields["price_min_observations"].default
+
+
+# ---- E1.8: one VAT basis ----------------------------------------------------
+
+def vat_group(basis, price=100.0, factor=None, market=(120.0, 120.0, 120.0), quantity=1):
+    g = group(price=price, quantity=quantity, market=list(market), source="contract")
+    g["tender_item"].update({"price_vat_basis": basis, "price_vat_factor": factor})
+    return g
+
+
+def test_price_with_vat_for_every_basis():
+    rate = 0.2
+    assert price_with_vat(100.0, {"price_vat_basis": "included"}, rate) == (100.0, "included", False)
+    assert price_with_vat(100.0, {"price_vat_basis": "contract_factor", "price_vat_factor": 1.07}, rate) == (107.0, "contract_factor", False)
+    assert price_with_vat(100.0, {"price_vat_basis": "no_vat_payer", "price_vat_factor": 1.0}, rate) == (100.0, "no_vat_payer", False)
+    assert price_with_vat(100.0, {"price_vat_basis": "rate_estimate"}, rate) == (120.0, "rate_estimate", True)
+    assert price_with_vat(100.0, {"price_vat_basis": "unknown"}, rate) == (100.0, "unknown", False)
+
+
+def test_a_contract_factor_without_the_factor_is_not_guessed():
+    assert price_with_vat(100.0, {"price_vat_basis": "contract_factor"}, 0.2) == (100.0, "unknown", False)
+
+
+def test_rows_saved_before_e18_derive_the_basis_from_the_flag():
+    assert price_with_vat(100.0, {"price_vat_included": True}, 0.2)[1] == "included"
+    assert price_with_vat(100.0, {"price_vat_included": False}, 0.2)[1:] == ("rate_estimate", True)
+    assert price_with_vat(100.0, {}, 0.2)[1] == "unknown"
+
+
+def test_a_price_without_vat_from_a_vat_payer_contract_is_compared_with_vat():
+    # 100 without VAT x 1.2 (factor from the contract) = 120 against the stores' 120: no deviation (it was -16.7%)
+    result = calculate_price_deviation([], [vat_group("contract_factor", factor=1.2)])[0]
+    assert result["deviation_pct"] == 0.0
+    assert result["tender_price"] == 100.0 and result["tender_price_with_vat"] == 120.0
+    assert result["price_basis"] == "contract_factor"
+    assert "наближене" not in result["reason"] and "невідома" not in result["reason"]
+
+
+def test_a_non_vat_payer_price_is_not_multiplied():
+    result = calculate_price_deviation([], [vat_group("no_vat_payer", factor=1.0)])[0]
+    assert result["tender_price_with_vat"] == 100.0
+    assert result["deviation_pct"] == -16.7  # the state really pays 100 against stores' 120
+
+
+def test_the_rate_estimate_is_marked_approximate_and_unknown_is_marked_inexact():
+    approx = calculate_price_deviation([], [vat_group("rate_estimate")])[0]
+    assert approx["tender_price_with_vat"] == 120.0 and "наближене" in approx["reason"]
+    unknown = calculate_price_deviation([], [vat_group("unknown")])[0]
+    assert unknown["tender_price_with_vat"] == 100.0 and "невідома" in unknown["reason"]
+
+
+def test_the_aggregate_compares_in_the_vat_basis_and_reports_it():
+    exact = calculate_aggregate_risk([vat_group("contract_factor", factor=1.2)], None)
+    assert exact["deviation_pct"] == 0.0 and exact["vat_basis_normalized"] is True and exact["vat_approximate"] is False
+    approx = calculate_aggregate_risk([vat_group("rate_estimate")], None)
+    assert approx["deviation_pct"] == 0.0 and approx["vat_approximate"] is True and "неплатником" in approx["vat_note"]
+    unknown = calculate_aggregate_risk([vat_group("unknown")], None)
+    assert unknown["vat_basis_normalized"] is False and unknown["vat_unknown_count"] == 1
+
+
+def market_only_group():
+    g = group(price=None, source="unknown", quantity=10, market=[100.0, 100.0, 100.0])
+    return g
+
+
+@pytest.mark.parametrize(
+    "vat_included, budget_compared, approximate, normalized",
+    [(True, 1200.0, False, True), (False, 1440.0, True, True), (None, 1200.0, False, False)],
+)
+def test_the_market_only_budget_is_brought_to_the_price_with_vat(vat_included, budget_compared, approximate, normalized):
+    # market total 1000; the budget is 1200 with VAT, or 1200 without VAT (1440 with 20% VAT, approximate), or unknown
+    result = calculate_aggregate_risk([market_only_group()], 1200.0, tender_vat_included=vat_included)
+    assert result["path"] == "market_only"
+    assert result["tender_total"] == budget_compared
+    assert result["vat_approximate"] is approximate
+    assert result["vat_basis_normalized"] is normalized

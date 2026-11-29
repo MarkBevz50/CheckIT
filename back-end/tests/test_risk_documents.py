@@ -65,8 +65,9 @@ def analyze(tender):
 
 def test_the_analysis_receives_the_document_text_even_when_item_extraction_would_return_nothing(pipeline):
     tender = SimpleNamespace(
-        title="Тендер", prozorro_id="aaaa0000bbbb1111cccc2222dddd3333", total_amount=1000.0, expected_cost=1000.0,
-        items=[SimpleNamespace(name="Борошно", quantity=1.0, unit_name="кг", unit_price=None, price_source="unknown")],
+        title="Тендер", prozorro_id="aaaa0000bbbb1111cccc2222dddd3333", total_amount=1000.0, expected_cost=1000.0, vat_included=None,
+        items=[SimpleNamespace(name="Борошно", quantity=1.0, unit_name="кг", unit_price=None, price_source="unknown",
+                                 price_vat_included=None, price_vat_basis=None, price_vat_factor=None)],
     )
     response = analyze(tender)
 
@@ -81,8 +82,9 @@ def test_the_analysis_receives_the_document_text_even_when_item_extraction_would
 def test_findings_enter_the_score_only_when_the_flag_is_on(pipeline, monkeypatch):
     monkeypatch.setattr(ai_assistant.settings, "doc_findings_in_score", True)
     tender = SimpleNamespace(
-        title="Тендер", prozorro_id="aaaa0000bbbb1111cccc2222dddd3333", total_amount=1000.0, expected_cost=1000.0,
-        items=[SimpleNamespace(name="Борошно", quantity=1.0, unit_name="кг", unit_price=None, price_source="unknown")],
+        title="Тендер", prozorro_id="aaaa0000bbbb1111cccc2222dddd3333", total_amount=1000.0, expected_cost=1000.0, vat_included=None,
+        items=[SimpleNamespace(name="Борошно", quantity=1.0, unit_name="кг", unit_price=None, price_source="unknown",
+                                 price_vat_included=None, price_vat_basis=None, price_vat_factor=None)],
     )
     response = analyze(tender)
     assert response.risk_details["discriminatory_risk_score"] == 50

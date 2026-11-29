@@ -216,10 +216,14 @@ def tender_with_items(tender_id, items, contracts=(), total=100.0):
     }}
 
 
-def contract_with(contract_id, prices):
-    return {"data": {"id": contract_id, "status": "active", "items": [
-        {"id": item_id, "unit": {"value": {"amount": amount, "valueAddedTaxIncluded": True}}} for item_id, amount in prices.items()
-    ]}}
+def contract_with(contract_id, prices, value=None, item_vat=True):
+    """A contract; ``value`` is its value with amount / amountNet, ``item_vat`` the flag of the item prices."""
+    data = {"id": contract_id, "status": "active", "items": [
+        {"id": item_id, "unit": {"value": {"amount": amount, "valueAddedTaxIncluded": item_vat}}} for item_id, amount in prices.items()
+    ]}
+    if value is not None:
+        data["value"] = value
+    return {"data": data}
 
 
 def test_price_in_the_tender_wins_over_the_contract(client_for, prozorro, market):
@@ -330,3 +334,55 @@ def test_clarity_outage_returns_502(client_for, prozorro, market):
 def test_page_without_hex_id_returns_404(client_for, prozorro, market):
     respx.get(CLARITY_URL).mock(return_value=httpx.Response(200, text="<html>nothing</html>"))
     assert client_for().post(f"/tenders/import/{UA_ID}").status_code == 404
+
+
+# ---- E1.8: the VAT basis of the prices -------------------------------------
+
+def import_one(client_for, prozorro, tender_id, contract_value, item_vat=False, price=100.0):
+    prozorro[tender_id] = tender_with_items(tender_id, [{"id": "i1", "name": "Сир"}], contracts=[{"id": "c1", "status": "active"}])
+    prozorro["contracts/c1"] = contract_with("c1", {"i1": price}, value=contract_value, item_vat=item_vat)
+    [item] = client_for().post(f"/tenders/import/{tender_id}").json()["items"]
+    return item
+
+
+def test_a_contract_with_vat_gives_the_factor_from_the_contract_not_the_rate(client_for, prozorro, market):
+    # amount > amountNet: the supplier charges VAT; the factor is amount / amountNet (here 1.07, not the 20% rate)
+    item = import_one(client_for, prozorro, "v1", {"amount": 107.0, "amountNet": 100.0})
+    assert (item["price_source"], item["price_vat_basis"]) == ("contract", "contract_factor")
+    assert item["price_vat_factor"] == pytest.approx(1.07)
+
+
+def test_the_c04_contract_has_a_vat_payer_supplier(client_for, prozorro, market):
+    serve_commas_tender(prozorro)
+    items = client_for().post(f"/tenders/import/{hex_id(COMMAS)}").json()["items"]
+    assert {i["price_vat_basis"] for i in items} == {"contract_factor"}
+    assert all(i["price_vat_factor"] == pytest.approx(213660 / 178050) for i in items)  # 1.2, taken from the contract
+
+
+def test_a_contract_of_a_non_vat_payer_is_not_multiplied(client_for, prozorro, market):
+    # amount == amountNet: no VAT is charged, the price is what is really paid
+    item = import_one(client_for, prozorro, "v2", {"amount": 100.0, "amountNet": 100.0})
+    assert (item["price_vat_basis"], item["price_vat_factor"]) == ("no_vat_payer", 1.0)
+
+
+def test_a_contract_without_amount_net_has_an_unknown_basis(client_for, prozorro, market):
+    item = import_one(client_for, prozorro, "v3", {"amount": 100.0})
+    assert (item["price_vat_basis"], item["price_vat_factor"]) == ("unknown", None)
+
+
+def test_a_contract_price_with_vat_is_included(client_for, prozorro, market):
+    item = import_one(client_for, prozorro, "v4", {"amount": 120.0, "amountNet": 100.0}, item_vat=True)
+    assert (item["price_vat_basis"], item["price_vat_factor"]) == ("included", None)
+
+
+def test_tender_prices_use_the_rate_estimate_when_without_vat(client_for, prozorro, market):
+    prozorro["v5"] = tender_with_items("v5", [{"id": "i1", "name": "Сир", "price": 10.0}])  # unit value flag False
+    [item] = client_for().post("/tenders/import/v5").json()["items"]
+    assert (item["price_source"], item["price_vat_basis"]) == ("tender", "rate_estimate")
+
+
+def test_the_tender_remembers_the_vat_flag_of_its_budget(client_for, prozorro, market):
+    prozorro[hex_id(MANY_ITEMS)] = fixture(MANY_ITEMS)  # the recorded priceQuotation tender: value without VAT
+    assert client_for().post(f"/tenders/import/{hex_id(MANY_ITEMS)}").json()["vat_included"] is False
+    prozorro[hex_id(SINGLE_ITEM)] = fixture(SINGLE_ITEM)  # aboveThreshold: value with VAT
+    assert client_for().post(f"/tenders/import/{hex_id(SINGLE_ITEM)}").json()["vat_included"] is True

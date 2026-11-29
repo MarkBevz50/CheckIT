@@ -14,7 +14,8 @@ const base = {
   items_with_estimate: 2,
   items_total: 2,
   vat_basis_normalized: false,
-  vat_note: 'База ПДВ не врахована (нормалізація в E1.8)',
+  vat_approximate: false,
+  vat_note: 'База ПДВ невідома для 2 з порівнюваних цін: порівняння неточне.',
   tender_total: 2000,
   market_total: 1000,
   deviation_pct: 100,
@@ -28,7 +29,8 @@ describe('AggregateRisk', () => {
     expect(wrapper.text()).toContain('Високий')
     expect(wrapper.text()).toContain('+100%')
     expect(wrapper.get('[data-test="path"]').text()).toContain('тендерними цінами позицій')
-    expect(wrapper.get('[data-test="vat-note"]').text()).toContain('База ПДВ не врахована')
+    expect(wrapper.get('[data-test="vat-note"]').text()).toContain('База ПДВ невідома')
+    expect(wrapper.get('[data-test="vat-note"]').classes()).toContain('agg-risk__vat--warn')
   })
 
   it('shows "insufficient data" with the coverage and no deviation figures', () => {
@@ -49,9 +51,16 @@ describe('AggregateRisk', () => {
     expect(wrapper.get('[data-test="coverage"]').text()).toContain('3 з 3')
   })
 
-  it('hides the VAT warning once the basis is normalized', () => {
-    const wrapper = mount(AggregateRisk, { props: { aggregate: { ...base, vat_basis_normalized: true } } })
-    expect(wrapper.find('[data-test="vat-note"]').exists()).toBe(false)
+  it('shows the VAT note as a plain remark, not a warning, once every price is in one basis', () => {
+    const aggregate = { ...base, vat_basis_normalized: true, vat_approximate: false, vat_note: 'Усі ціни порівняно в одній базі' }
+    const note = mount(AggregateRisk, { props: { aggregate } }).get('[data-test="vat-note"]')
+    expect(note.text()).toContain('в одній базі')
+    expect(note.classes()).not.toContain('agg-risk__vat--warn')
+  })
+
+  it('warns when the comparison is approximate', () => {
+    const aggregate = { ...base, vat_basis_normalized: true, vat_approximate: true, vat_note: 'наближене' }
+    expect(mount(AggregateRisk, { props: { aggregate } }).get('[data-test="vat-note"]').classes()).toContain('agg-risk__vat--warn')
   })
 })
 

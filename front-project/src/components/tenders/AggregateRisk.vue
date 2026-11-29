@@ -30,7 +30,11 @@
       <span class="agg-risk__coverage num" data-test="coverage">{{ coverageText }}</span>
     </p>
 
-    <p v-if="aggregate.vat_basis_normalized === false" class="agg-risk__vat" data-test="vat-note">
+    <p
+      v-if="aggregate.vat_note"
+      :class="['agg-risk__vat', { 'agg-risk__vat--warn': vatWarning }]"
+      data-test="vat-note"
+    >
       {{ aggregate.vat_note }}
     </p>
   </div>
@@ -56,6 +60,7 @@ const VARIANTS = { high: 'danger', medium: 'warn', low: 'info', insufficient_dat
 const insufficient = computed(() => props.aggregate.risk_level === 'insufficient_data')
 const levelLabel = computed(() => LABELS[props.aggregate.risk_level] || props.aggregate.risk_level)
 const badgeVariant = computed(() => VARIANTS[props.aggregate.risk_level] || 'slate')
+const vatWarning = computed(() => props.aggregate.vat_basis_normalized === false || props.aggregate.vat_approximate === true)
 const marketOnly = computed(() => props.aggregate.path === 'market_only')
 
 const pathText = computed(() =>
@@ -99,7 +104,7 @@ const money = (value) =>
 .agg-risk__path,
 .agg-risk__reason,
 .agg-risk__vat { margin: 0; font-size: var(--text-sm); color: var(--color-text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
-.agg-risk__vat { color: var(--color-warning); }
+.agg-risk__vat--warn { color: var(--color-warning); }
 .agg-risk__metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--space-3); }
 .agg-risk__metric {
   display: flex; flex-direction: column; gap: 4px; padding: var(--space-3);

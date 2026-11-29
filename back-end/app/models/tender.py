@@ -31,6 +31,8 @@ class Tender(Base):
     customer_name = Column(String(300), nullable=True)
     region = Column(String(100), nullable=True)
     total_amount = Column(Float, nullable=True)
+    # valueAddedTaxIncluded of the tender's expected value (the budget); None = unknown
+    vat_included = Column(Boolean, nullable=True)
 
     # Ownership
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -80,6 +82,14 @@ class TenderItem(Base):
     price_source = Column(String(20), nullable=False, default="tender", server_default="tender")
     # valueAddedTaxIncluded of the price as Prozorro gives it (None = unknown); E1.8 compares prices in one basis
     price_vat_included = Column(Boolean, nullable=True)
+    # How the price is brought to the price with VAT (E1.8):
+    #   'included'        - the price already includes VAT
+    #   'contract_factor' - without VAT, the supplier charges it; price_vat_factor = amount / amountNet of the contract
+    #   'no_vat_payer'    - without VAT and amount == amountNet: the supplier is not a VAT payer, the price is what is paid
+    #   'rate_estimate'   - without VAT, no contract: multiplied by (1 + VAT_RATE), approximate
+    #   'unknown'         - no VAT flag in the data
+    price_vat_basis = Column(String(20), nullable=True)
+    price_vat_factor = Column(Float, nullable=True)
 
     # Product-specific
     dk_code = Column(String(50), nullable=True)
