@@ -259,6 +259,8 @@ def convert_doc_to_pdf(doc_content: bytes) -> bytes:
 
 
 CONTRACT_STATUSES_WITH_PRICES = ("active", "pending")
+# The highest VAT rate in Ukraine is 20 %; a contract factor above this (with a small allowance for rounding) is a data error
+MAX_VAT_FACTOR = 1.21
 
 
 def contract_vat_basis(item_vat_included, contract_value: dict):
@@ -268,7 +270,8 @@ def contract_vat_basis(item_vat_included, contract_value: dict):
     * the price is without VAT and the contract value has ``amountNet``:
         amount > amountNet: the supplier charges VAT; factor = amount / amountNet, taken from the contract
         amount == amountNet: the supplier is not a VAT payer, nothing is added ... ("no_vat_payer", 1.0)
-    * the price is without VAT and ``amountNet`` is missing ... ("unknown", None)
+    * the price is without VAT and ``amountNet`` is missing, or the amounts are inconsistent (amount < amountNet,
+      amount / amountNet > 1.21): a data error ........... ("unknown", None)
     """
     if item_vat_included is True:
         return "included", None
@@ -278,6 +281,8 @@ def contract_vat_basis(item_vat_included, contract_value: dict):
     amount, net = contract_value.get("amount"), contract_value.get("amountNet")
     if not isinstance(amount, (int, float)) or not isinstance(net, (int, float)) or amount <= 0 or net <= 0:
         return "unknown", None
+    if amount < net - 0.005 or amount / net > MAX_VAT_FACTOR:
+        return "unknown", None  # a data error (a net amount above the gross one, or more than the highest VAT rate): never multiply
     if amount - net > 0.005:
         return "contract_factor", amount / net
     return "no_vat_payer", 1.0

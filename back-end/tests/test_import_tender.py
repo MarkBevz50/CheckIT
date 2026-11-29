@@ -386,3 +386,17 @@ def test_the_tender_remembers_the_vat_flag_of_its_budget(client_for, prozorro, m
     assert client_for().post(f"/tenders/import/{hex_id(MANY_ITEMS)}").json()["vat_included"] is False
     prozorro[hex_id(SINGLE_ITEM)] = fixture(SINGLE_ITEM)  # aboveThreshold: value with VAT
     assert client_for().post(f"/tenders/import/{hex_id(SINGLE_ITEM)}").json()["vat_included"] is True
+
+
+@pytest.mark.parametrize("value", [{"amount": 90.0, "amountNet": 100.0}, {"amount": 125.0, "amountNet": 100.0}])
+def test_an_inconsistent_contract_value_is_a_data_error_and_nothing_is_multiplied(client_for, prozorro, market, value):
+    # amount < amountNet, or amount / amountNet above 1.21: the basis is unknown, the price is not multiplied
+    item = import_one(client_for, prozorro, "v6", value)
+    assert (item["price_vat_basis"], item["price_vat_factor"]) == ("unknown", None)
+
+
+@pytest.mark.parametrize("amount, expected", [(120.0, "contract_factor"), (121.0, "contract_factor"), (121.5, "unknown"), (99.99, "unknown")])
+def test_the_contract_factor_limits(amount, expected):
+    from app.prozorro_functionality.prozorro import contract_vat_basis
+
+    assert contract_vat_basis(False, {"amount": amount, "amountNet": 100.0})[0] == expected
