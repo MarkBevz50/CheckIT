@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     frontend_url: str = "http://localhost:5173"
 
+    # --- UA-ID lookup (E1.7a) ------------------------------------------
+    # Temporary: ask Clarity Project for a UA-ID that our own table does not know yet. Its licence forbids automatic
+    # collection (clause 3.10), so it is OFF by default and in production; local and staging may turn it on until the
+    # index of E1.7b exists (which removes it). One question per second at most, every answer is stored.
+    ua_id_external_lookup: bool = False
+
     # --- Risk (E1.10) -------------------------------------------------
     # Minimum share (by tender cost) of the priced items that must have a market estimate for the aggregate verdict.
     aggregate_min_coverage: float = 0.6

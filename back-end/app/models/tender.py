@@ -152,3 +152,15 @@ class PriceHistory(Base):
 
     # Relationships
     tender_item = relationship("TenderItem", back_populates="price_history")
+
+
+class TenderId(Base):
+    """UA-ID -> tender ID (hex) of the official API (E1.7a); filled by the index builder (E1.7b) and by lookups."""
+
+    __tablename__ = "tender_ids"
+
+    id = Column(Integer, primary_key=True)
+    ua_id = Column(String(40), nullable=False, unique=True)
+    hex_id = Column(String(32), nullable=False, index=True)
+    source = Column(String(20), nullable=False)  # 'clarity' (temporary), later 'own_feed'
+    resolved_at = Column(DateTime, nullable=False, default=datetime.utcnow)

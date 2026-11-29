@@ -52,6 +52,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Anthropic Claude (primary LLM)
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      UA_ID_EXTERNAL_LOOKUP: ${UA_ID_EXTERNAL_LOOKUP:-true}
       LLM_FAST_MODEL: ${LLM_FAST_MODEL:-claude-haiku-5-5}
       LLM_SMART_MODEL: ${LLM_SMART_MODEL:-claude-sonnet-5-5}
       LLM_DOCUMENT_TIER: ${LLM_DOCUMENT_TIER:-fast}

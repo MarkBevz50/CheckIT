@@ -24,6 +24,13 @@ def fixture(name):
     return load_json(f"prozorro/{name}.json")
 
 
+@pytest.fixture
+def external_lookup(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ua_id_external_lookup", True)
+
+
 def hex_id(name):
     return fixture(name)["data"]["id"]
 
@@ -306,7 +313,7 @@ CLARITY_URL = f"https://clarity-project.info/tender/{UA_ID.lower()}"
 
 
 @respx.mock
-def test_ua_id_is_resolved_to_the_hex_id(client_for, prozorro, market):
+def test_ua_id_is_resolved_to_the_hex_id(client_for, prozorro, market, external_lookup):
     prozorro[hex_id(WITH_UNIT_PRICE)] = fixture(WITH_UNIT_PRICE)
     page = f'<link rel="canonical" href="https://clarity-project.info/tender/{hex_id(WITH_UNIT_PRICE)}"/>'
     route = respx.get(CLARITY_URL).mock(return_value=httpx.Response(200, text=page))
@@ -319,19 +326,19 @@ def test_ua_id_is_resolved_to_the_hex_id(client_for, prozorro, market):
 
 
 @respx.mock
-def test_unknown_ua_id_returns_404(client_for, prozorro, market):
+def test_unknown_ua_id_returns_404(client_for, prozorro, market, external_lookup):
     respx.get(CLARITY_URL).mock(return_value=httpx.Response(404))
     assert client_for().post(f"/tenders/import/{UA_ID}").status_code == 404
 
 
 @respx.mock
-def test_clarity_outage_returns_502(client_for, prozorro, market):
+def test_clarity_outage_returns_502(client_for, prozorro, market, external_lookup):
     respx.get(CLARITY_URL).mock(return_value=httpx.Response(503))
     assert client_for().post(f"/tenders/import/{UA_ID}").status_code == 502
 
 
 @respx.mock
-def test_page_without_hex_id_returns_404(client_for, prozorro, market):
+def test_page_without_hex_id_returns_404(client_for, prozorro, market, external_lookup):
     respx.get(CLARITY_URL).mock(return_value=httpx.Response(200, text="<html>nothing</html>"))
     assert client_for().post(f"/tenders/import/{UA_ID}").status_code == 404
 
