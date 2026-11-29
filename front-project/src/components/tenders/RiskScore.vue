@@ -10,6 +10,7 @@
         {{ basis.text }}
         <strong v-if="basis.single" class="risk-score__single" data-test="single">{{ basis.singleText }}</strong>
       </div>
+      <div v-if="share" class="risk-score__share" data-test="share">{{ share }}</div>
       <div v-if="!insufficient" class="risk-score__sub num" data-test="sub">
         Ціна: <strong>{{ risk.price_risk_score }}</strong>/50
         <template v-if="risk.documentation_findings_in_score">
@@ -22,7 +23,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { isInsufficient, scoreBasis } from '@/utils/risk'
+import { alarmShare, isInsufficient, scoreBasis } from '@/utils/risk'
 
 const props = defineProps({
   risk: { type: Object, required: true },
@@ -31,6 +32,7 @@ const props = defineProps({
 
 const insufficient = computed(() => isInsufficient(props.risk))
 const basis = computed(() => scoreBasis(props.risk))
+const share = computed(() => alarmShare(props.risk))
 const title = computed(() => (insufficient.value ? 'Недостатньо даних' : props.label))
 </script>
 
@@ -72,6 +74,7 @@ const title = computed(() => (insufficient.value ? 'Недостатньо да�
 }
 
 .risk-score__basis { margin-top: 2px; font-size: var(--text-sm); color: var(--color-text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.risk-score__share { margin-top: 2px; font-size: var(--text-sm); color: var(--color-text); line-height: 1.5; overflow-wrap: anywhere; }
 .risk-score__single { display: block; color: var(--color-warning); font-weight: var(--font-semibold); }
 
 .risk-score__title {

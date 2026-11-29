@@ -229,3 +229,16 @@ describe('E2.5 conversion notices', () => {
     expect(excluded).toContain('недостатньо спостережень: 1')
   })
 })
+
+describe('RiskScore E1.19', () => {
+  it('shows the single-item accent and the value share for a C04-like tender', () => {
+    const risk = {
+      risk_level: 'medium', risk_score: 50, price_risk_score: 50, discriminatory_risk_score: 0,
+      price_summary: { items_total: 4, items_scored: 3, items_in_score: 1, alarm_items: 1, alarm_value_share: 0.0891 },
+    }
+    const wrapper = mount(RiskScore, { props: { risk, label: 'Середній ризик' } })
+    expect(wrapper.get('[data-test="basis"]').text()).toContain('на основі 1 з 4 позицій')
+    expect(wrapper.get('[data-test="single"]').text()).toBe('оцінка за однією позицією')
+    expect(wrapper.get('[data-test="share"]').text()).toContain('8,9 %')
+  })
+})

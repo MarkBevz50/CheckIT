@@ -232,6 +232,7 @@ def calculate_price_deviation(
             "median_market_price": round(median_price, 2) if median_price else None,
             "deviation_pct": deviation_pct,
             "observations": estimate["observations"],
+            "tender_cost": round(tender_price * (_positive_float(tender_item.get("quantity")) or 0.0), 2),
             "observations_detail": estimate["details"],
             "converted_count": estimate["converted"],
             "pack_unknown_count": estimate["pack_unknown"],
@@ -266,7 +267,7 @@ def calculate_price_deviation(
             })
             continue
 
-        if deviation_pct <= 0:
+        if deviation_pct < 0:
             # a price below the market is not evidence of an overstated price: information only, no points
             results.append({
                 **base, "risk_level": "low", "below_market": True,
@@ -597,7 +598,7 @@ def calculate_aggregate_risk(
             )
         return result
 
-    if deviation_pct <= 0:
+    if deviation_pct < 0:
         # a cost below the market is not evidence of an overstated one: information only, no points
         result["risk_level"] = "low"
         result["below_market"] = True
@@ -616,9 +617,16 @@ def summarize_price_risks(price_risks: List[Dict[str, Any]]) -> Dict[str, Any]:
         if r.get("risk_level") == "incomparable":
             excluded[r.get("excluded_reason")] = excluded.get(r.get("excluded_reason"), 0) + 1
     levels = [r.get("risk_level") for r in price_risks or []]
+    priced_cost = sum(r.get("tender_cost") or 0.0 for r in price_risks or [])
+    alarm_cost = sum(r.get("tender_cost") or 0.0 for r in price_risks or [] if r.get("risk_level") in ("high", "medium"))
     return {
         "items_total": len(levels),
         "items_scored": sum(1 for level in levels if level in ("high", "medium", "low")),
+        "items_in_score": sum(1 for r in price_risks or [] if r.get("risk_level") in ("high", "medium", "low") and not r.get("below_market")),
+        "alarm_items": sum(1 for level in levels if level in ("high", "medium")),
+        "priced_cost": round(priced_cost, 2),
+        "alarm_cost": round(alarm_cost, 2),
+        "alarm_value_share": round(alarm_cost / priced_cost, 4) if priced_cost else None,
         "items_below_market": sum(1 for r in price_risks or [] if r.get("below_market")),
         "items_excluded": excluded,
         "items_insufficient": sum(1 for level in levels if level == "insufficient_data"),
@@ -650,7 +658,10 @@ def calculate_overall_risk_score(
     if price_risks:
         high_count = sum(1 for r in price_risks if r.get("risk_level") == "high")
         medium_count = sum(1 for r in price_risks if r.get("risk_level") == "medium")
-        total_assessed = sum(1 for r in price_risks if r.get("risk_level") in ("high", "medium", "low"))
+        # E1.19: an item priced below the market is shown, counted in the coverage, but NOT in the denominator of the
+        # score: a price below retail proves neither an overstated price nor an honest one (a wholesale purchase is
+        # cheaper than retail as a rule), so it must not dilute the items that show an overstatement
+        total_assessed = sum(1 for r in price_risks if r.get("risk_level") in ("high", "medium", "low") and not r.get("below_market"))
         excluded_count = sum(1 for r in price_risks if r.get("risk_level") == "excluded")
 
         if total_assessed > 0:
@@ -662,6 +673,8 @@ def calculate_overall_risk_score(
     # score from the aggregate budget vs. market estimate.
     if price_score == 0 and aggregate_risk:
         agg_level = aggregate_risk.get("risk_level")
+        if aggregate_risk.get("below_market"):
+            agg_level = None  # a budget below the market is information, it gives no points
         if agg_level == "high":
             price_score = 40
         elif agg_level == "medium":
