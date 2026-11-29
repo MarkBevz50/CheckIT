@@ -14,7 +14,70 @@ import re
 import statistics
 from typing import Any, Dict, List, Optional
 
+from app.services.units import units_mismatch
+
 logger = logging.getLogger(__name__)
+
+
+INCOMPARABLE_TEXTS = {
+    "unit_mismatch": "Неспівставне порівняння, перевірте одиниці: ціни в магазинах за іншу упаковку, ніж одиниця тендера",
+    "ratio_exceeded": "Неспівставне порівняння, перевірте одиниці: розрив тендерної й ринкової ціни понад {max_ratio:g} разів",
+    "market_heterogeneous": "Ринкові ціни сильно різняться (коефіцієнт варіації {cv:.0f}% понад {max_cv:.0f}%): медіана ненадійна",
+}
+
+
+def _estimate_market(
+    tender_item: Dict[str, Any],
+    matches: List[Dict[str, Any]],
+    gross_price: Optional[float],
+    min_observations: int,
+    max_ratio: float,
+    max_cv: float,
+) -> Dict[str, Any]:
+    """The market estimate of one item and whether it may be compared with the tender price (E1.16).
+
+    Status ``ok``: the estimate may be compared. ``insufficient``: fewer than ``min_observations`` usable prices.
+    ``incomparable`` with ``reason``: ``unit_mismatch`` (the offers are priced for another package; they are dropped,
+    and the item is excluded when that leaves too few), ``ratio_exceeded`` (tender/market ratio above ``max_ratio`` in
+    either direction: a unit mismatch, not a deviation), ``market_heterogeneous`` (coefficient of variation of the
+    prices above ``max_cv``). Without a tender price (``gross_price`` None) the ratio rule does not apply.
+    """
+    prices: List[float] = []
+    mismatched = 0
+    for match in matches:
+        price = _positive_float(match.get("price_on_sale") or match.get("price"))
+        if price is None:
+            continue
+        if units_mismatch(tender_item.get("unit_name"), match.get("title")):
+            mismatched += 1
+            continue
+        prices.append(price)
+
+    median = statistics.median(prices) if prices else None
+    result: Dict[str, Any] = {"status": "ok", "reason": None, "median": median, "observations": len(prices),
+                              "mismatched": mismatched, "ratio": None, "cv": None}
+    if mismatched and len(prices) < min_observations <= len(prices) + mismatched:
+        return {**result, "status": "incomparable", "reason": "unit_mismatch"}
+    if len(prices) < min_observations:
+        return {**result, "status": "insufficient"}
+
+    if gross_price:
+        ratio = max(gross_price / median, median / gross_price)
+        result["ratio"] = ratio
+        if ratio > max_ratio:
+            return {**result, "status": "incomparable", "reason": "ratio_exceeded"}
+    mean = statistics.fmean(prices)
+    cv = statistics.stdev(prices) / mean if len(prices) > 1 and mean > 0 else 0.0
+    result["cv"] = cv
+    if cv > max_cv:
+        return {**result, "status": "incomparable", "reason": "market_heterogeneous"}
+    return result
+
+
+def _incomparable_text(estimate: Dict[str, Any], max_ratio: float, max_cv: float) -> str:
+    return INCOMPARABLE_TEXTS[estimate["reason"]].format(
+        max_ratio=max_ratio, cv=(estimate.get("cv") or 0) * 100, max_cv=max_cv * 100
+    )
 
 
 def calculate_price_deviation(
@@ -22,8 +85,13 @@ def calculate_price_deviation(
     matched_items: List[Dict[str, Any]],
     min_observations: int = 3,
     vat_rate: float = 0.20,
+    max_ratio: float = 5.0,
+    max_cv: float = 0.33,
 ) -> List[Dict[str, Any]]:
     """Compare tender unit prices (brought to the price WITH VAT, see ``price_with_vat``) with median store prices.
+
+    Comparability guards (E1.16, see ``_estimate_market``): an incomparable item gets ``risk_level = incomparable`` and
+    an ``excluded_reason``. A price BELOW the market never adds risk: it is shown as information (``below_market``).
 
     A deviation scores only when it rests on at least ``min_observations`` market prices (the same threshold as the
     market estimate of E4.6); with fewer the item gets ``insufficient_data``: the deviation is shown as a reference
@@ -105,12 +173,9 @@ def calculate_price_deviation(
         # Collect effective prices from matched store products
         market_prices = []
         for m in matches:
-            ep = m.get("price_on_sale") or m.get("price")
+            ep = _positive_float(m.get("price_on_sale") or m.get("price"))
             if ep is not None:
-                try:
-                    market_prices.append(float(ep))
-                except (ValueError, TypeError):
-                    pass
+                market_prices.append(ep)
 
         if not market_prices:
             results.append({
@@ -130,57 +195,60 @@ def calculate_price_deviation(
             "unknown": " (база ПДВ невідома, порівняння неточне)",
         }.get(vat_basis, " (ціну без ПДВ перераховано за ставкою, порівняння наближене)" if vat_approximate else "")
 
-        median_price = statistics.median(market_prices)
-        if median_price <= 0:
+        estimate = _estimate_market(tender_item, matches, tender_price, min_observations, max_ratio, max_cv)
+        median_price = estimate["median"]
+        deviation_pct = (
+            round((tender_price - median_price) / median_price * 100, 1) if median_price else None
+        )
+        base = {
+            "item_name": item_name,
+            "tender_price": tender_price_net,
+            "tender_price_with_vat": round(tender_price, 2),
+            "price_basis": vat_basis,
+            "median_market_price": round(median_price, 2) if median_price else None,
+            "deviation_pct": deviation_pct,
+            "observations": estimate["observations"],
+        }
+
+        if estimate["status"] == "incomparable":
             results.append({
-                "item_name": item_name,
-                "tender_price": tender_price,
-                "median_market_price": median_price,
-                "deviation_pct": None,
-                "risk_level": "unknown",
-                "reason": "Медіанна ринкова ціна нульова",
+                **base, "risk_level": "incomparable", "excluded_reason": estimate["reason"],
+                "reason": _incomparable_text(estimate, max_ratio, max_cv)
+                + (f"; відхилення {deviation_pct}% подано лише як довідку" if deviation_pct is not None else ""),
             })
             continue
 
-        deviation_pct = round((tender_price - median_price) / median_price * 100, 1)
-
-        if len(market_prices) < min_observations:
+        if estimate["status"] == "insufficient":
             results.append({
-                "item_name": item_name,
-                "tender_price": tender_price_net,
-                "tender_price_with_vat": round(tender_price, 2),
-                "price_basis": vat_basis,
-                "median_market_price": round(median_price, 2),
-                "deviation_pct": deviation_pct,
-                "observations": len(market_prices),
-                "risk_level": "insufficient_data",
+                **base, "risk_level": "insufficient_data",
                 "reason": (
-                    f"Недостатньо даних: {len(market_prices)} із {min_observations} потрібних спостережень, "
+                    f"Недостатньо даних: {estimate['observations']} із {min_observations} потрібних спостережень, "
                     f"відхилення {deviation_pct}% подано лише як довідку{vat_text}"
                 ),
             })
             continue
 
-        if abs(deviation_pct) > 20:
+        if deviation_pct <= 0:
+            # a price below the market is not evidence of an overstated price: information only, no points
+            results.append({
+                **base, "risk_level": "low", "below_market": True,
+                "reason": (
+                    f"Тендерна ціна нижча за ринкову на {abs(deviation_pct)}%: це не ознака завищення і в бал не входить; "
+                    f"можлива розбіжність одиниць або аномально низька ціна{vat_text}"
+                ),
+            })
+            continue
+
+        if deviation_pct > 20:
             risk_level = "high"
-        elif abs(deviation_pct) > 10:
+        elif deviation_pct > 10:
             risk_level = "medium"
         else:
             risk_level = "low"
 
         results.append({
-            "item_name": item_name,
-            "tender_price": tender_price_net,
-            "tender_price_with_vat": round(tender_price, 2),
-            "price_basis": vat_basis,
-            "median_market_price": round(median_price, 2),
-            "deviation_pct": deviation_pct,
-            "observations": len(market_prices),
-            "risk_level": risk_level,
-            "reason": (
-                f"Тендерна ціна {'вище' if deviation_pct > 0 else 'нижче'} "
-                f"ринкової на {abs(deviation_pct)}%{vat_text}"
-            ),
+            **base, "risk_level": risk_level,
+            "reason": f"Тендерна ціна вище ринкової на {deviation_pct}%{vat_text}",
         })
 
     return results
@@ -351,9 +419,9 @@ def _market_unit_price(matches: List[Dict[str, Any]]) -> Optional[float]:
 
 
 def _aggregate_level(deviation_pct: float) -> str:
-    if abs(deviation_pct) > 25:
+    if deviation_pct > 25:
         return "high"
-    if abs(deviation_pct) > 12:
+    if deviation_pct > 12:
         return "medium"
     return "low"
 
@@ -372,6 +440,9 @@ def calculate_aggregate_risk(
     min_coverage: float = 0.6,
     vat_rate: float = 0.20,
     tender_vat_included: Optional[bool] = None,
+    min_observations: int = 3,
+    max_ratio: float = 5.0,
+    max_cv: float = 0.33,
 ) -> Optional[Dict[str, Any]]:
     """Compare the tender's cost with the market estimate of the same items (E1.10), in one VAT basis (E1.8).
 
@@ -384,9 +455,16 @@ def calculate_aggregate_risk(
       the sum of market price x quantity, and only when EVERY item has a market estimate. A budget without VAT is
       multiplied by (1 + vat_rate) and the comparison is marked approximate.
 
+    The market estimate of an item counts only when it is comparable (E1.16, see ``_estimate_market``: unit
+    mismatch, ratio above ``max_ratio``, heterogeneous market) and rests on ``min_observations`` prices; the
+    coverage is computed after these exclusions, and the excluded items are listed in ``items_excluded``. A
+    tender cost BELOW the market adds no risk: ``low`` with ``below_market`` (information only).
+
     A coverage below ``min_coverage`` gives ``insufficient_data``: no score, the coverage is shown. Returns
     ``None`` when there are no items to compare at all.
     """
+    excluded: Dict[str, int] = {}
+    insufficient_items = 0
     rows = []
     for group in matched_items:
         item = group.get("tender_item", {})
@@ -398,7 +476,12 @@ def calculate_aggregate_risk(
         basis, approximate = None, False
         if unit_price is not None:
             unit_price, basis, approximate = price_with_vat(unit_price, item, vat_rate)
-        market_price = _market_unit_price(group.get("matches", []))
+        estimate = _estimate_market(item, group.get("matches", []), unit_price, min_observations, max_ratio, max_cv)
+        market_price = estimate["median"] if estimate["status"] == "ok" else None
+        if estimate["status"] == "incomparable":
+            excluded[estimate["reason"]] = excluded.get(estimate["reason"], 0) + 1
+        elif estimate["status"] == "insufficient" and estimate["observations"]:
+            insufficient_items += 1
         rows.append((quantity, unit_price, market_price, basis, approximate))
     if not rows:
         return None
@@ -445,6 +528,8 @@ def calculate_aggregate_risk(
         "vat_approximate": approximate_count > 0,
         "vat_unknown_count": unknown,
         "vat_note": _vat_note(unknown, approximate_count, vat_rate),
+        "items_excluded": excluded,
+        "items_insufficient": insufficient_items,
         "tender_total": round(compared_tender, 2) if compared_tender else None,
         "market_total": round(market_total, 2) if market_total else None,
         "deviation_pct": None,
@@ -474,9 +559,33 @@ def calculate_aggregate_risk(
             )
         return result
 
+    if deviation_pct <= 0:
+        # a cost below the market is not evidence of an overstated one: information only, no points
+        result["risk_level"] = "low"
+        result["below_market"] = True
+        result["reason"] = _aggregate_reason(deviation_pct, subject) + ": це не ознака завищення"
+        return result
+
     result["risk_level"] = _aggregate_level(deviation_pct)
     result["reason"] = _aggregate_reason(deviation_pct, subject)
     return result
+
+
+def summarize_price_risks(price_risks: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """How many items were scored and how many were left out, and why (E1.16): the basis of the score."""
+    excluded: Dict[str, int] = {}
+    for r in price_risks or []:
+        if r.get("risk_level") == "incomparable":
+            excluded[r.get("excluded_reason")] = excluded.get(r.get("excluded_reason"), 0) + 1
+    levels = [r.get("risk_level") for r in price_risks or []]
+    return {
+        "items_total": len(levels),
+        "items_scored": sum(1 for level in levels if level in ("high", "medium", "low")),
+        "items_below_market": sum(1 for r in price_risks or [] if r.get("below_market")),
+        "items_excluded": excluded,
+        "items_insufficient": sum(1 for level in levels if level == "insufficient_data"),
+        "items_without_price": sum(1 for level in levels if level in ("excluded", "unknown")),
+    }
 
 
 def calculate_overall_risk_score(
@@ -552,6 +661,7 @@ def calculate_overall_risk_score(
     return {
         "risk_score": total_score,
         "risk_level": level,
+        "price_summary": summarize_price_risks(price_risks),
         "price_risk_score": price_score,
         "discriminatory_risk_score": discrim_score,
         "excluded_items_count": excluded_count,

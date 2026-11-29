@@ -204,6 +204,7 @@ async def analyze_risks(
         price_risks = calculate_price_deviation(
             items_for_search, matched_items,
             min_observations=settings.price_min_observations, vat_rate=settings.vat_rate,
+            max_ratio=settings.price_max_ratio, max_cv=settings.price_max_cv,
         )
     except Exception as e:
         logger.error(f"Price comparison failed for tender #{tender_id}: {e}")
@@ -215,6 +216,8 @@ async def analyze_risks(
     aggregate_risk = calculate_aggregate_risk(
         matched_items, tender_total, settings.aggregate_min_coverage,
         vat_rate=settings.vat_rate, tender_vat_included=tender.vat_included,
+        min_observations=settings.price_min_observations, max_ratio=settings.price_max_ratio,
+        max_cv=settings.price_max_cv,
     )
 
     # 2. Discriminatory requirements analysis

@@ -272,3 +272,49 @@ def test_live_mode_falls_back_to_the_recorded_ua_to_hex_mapping_when_clarity_fai
     assert asyncio.run(capture._cached_async("ua", "k", failing)) == {"hex": "abc"}
     with pytest.raises(TimeoutError):                       # other kinds must not hide an outage
         asyncio.run(capture._cached_async("search", "k", failing))
+
+
+# ---- E1.16: the stricter criterion of a false alarm --------------------------------------------
+
+def priced_item(item_id, name, offers, unit="метр квадратний"):
+    """offers: (url, title, price); all of them accepted as relevant."""
+    return {"item_id": item_id, "name": name, "unit_name": unit, "relevant_urls": [o[0] for o in offers],
+            "candidates": [{"url": u, "title": t, "price": p} for u, t, p in offers]}
+
+
+def test_an_alarm_that_rests_on_a_price_below_the_market_is_unsupported():
+    items = [priced_item("A-01", "x", [("u1", "Мембрана", 100), ("u2", "Мембрана", 100), ("u3", "Мембрана", 100)])]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": -40.0, "tender_price": 60.0, "median_market_price": 100.0}]
+    result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), items)
+    assert result["class"] == "unsupported" and result["why_unsupported"] == ["below_market"]
+
+
+def test_an_alarm_that_rests_on_offers_for_another_package_is_unsupported():
+    offers = [("u1", "Мембрана 20 кв.м", 428), ("u2", "Мембрана 50 м2", 1149), ("u3", "Мембрана 30 кв.м", 990)]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 300.0, "tender_price": 400.0, "median_market_price": 100.0}]
+    result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])
+    assert result["class"] == "unsupported" and result["why_unsupported"] == ["unit_mismatch"]
+
+
+def test_a_gap_above_the_limit_is_a_unit_artifact():
+    offers = [("u1", "Мембрана", 100), ("u2", "Мембрана", 100), ("u3", "Мембрана", 100)]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 500.0, "tender_price": 600.0, "median_market_price": 100.0}]
+    result = metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])
+    assert result["class"] == "unsupported" and result["why_unsupported"] == ["ratio_exceeded"]
+
+
+def test_a_real_deviation_on_comparable_offers_is_supported():
+    offers = [("u1", "Мембрана", 100), ("u2", "Мембрана", 110), ("u3", "Мембрана", 120)]
+    deviation = [{"item_name": "x", "risk_level": "high", "deviation_pct": 50.0, "tender_price": 165.0, "median_market_price": 110.0}]
+    assert metrics.assess_alarm(risk("high", price=50, deviations=deviation), [priced_item("A-01", "x", offers)])["class"] == "supported"
+
+
+def test_an_aggregate_below_the_market_is_unsupported():
+    aggregate = {"risk_level": "high", "coverage_pct": 90, "deviation_pct": -98.0}
+    assert metrics.assess_alarm(risk("medium", price=40, aggregate=aggregate), [])["class"] == "unsupported"
+
+
+def test_the_eval_limit_matches_the_settings():
+    from app.core.config import Settings
+
+    assert metrics.MAX_RATIO == Settings.model_fields["price_max_ratio"].default

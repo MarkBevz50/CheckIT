@@ -20,9 +20,12 @@ Definitions (also in PLAN/DIPLOMA_NOTES.md, section "Метрики якості
 
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from app.services.units import units_mismatch
+
 POSITIVE = ("same", "analog")
 MIN_OBSERVATIONS = 3
 AGGREGATE_MIN_COVERAGE = 0.6  # equals Settings.aggregate_min_coverage (a test keeps them in sync)
+MAX_RATIO = 5.0  # equals Settings.price_max_ratio
 
 
 def _number(value) -> Optional[float]:
@@ -81,6 +84,34 @@ def match_quality(items: List[dict], labeled: Dict[Tuple[str, str], str]) -> dic
     }
 
 
+def deviation_stands(deviation: dict, item: dict) -> Optional[str]:
+    """None when a deviation that scores really stands, else why it does not (the criterion of E1.16).
+
+    A false alarm is an alarm that rests on an incomparable comparison, not only on too few observations:
+    * fewer than 3 relevant priced offers;
+    * the tender price is BELOW the market (it is not evidence of an overstated price);
+    * fewer than 3 relevant offers are priced for the tender unit (an explicit pack or unit mismatch: a price per
+      roll of 20 m2 against a price per m2, a 350 g pack against a price per kg);
+    * the tender and the market price differ more than MAX_RATIO times: a unit artifact, not a deviation.
+    The labeling of pairs checked the PRODUCT but not the unit, so the older criterion was optimistic.
+    """
+    if observations(item) < MIN_OBSERVATIONS:
+        return "few_observations"
+    pct = deviation.get("deviation_pct")
+    if pct is not None and pct <= 0:
+        return "below_market"
+    relevant = set(item.get("relevant_urls") or [])
+    offers = [c for c in item.get("candidates", []) if c.get("url") in relevant and _number(c.get("price_on_sale") or c.get("price"))]
+    comparable = [c for c in offers if not units_mismatch(item.get("unit_name"), c.get("title"))]
+    if len(comparable) < MIN_OBSERVATIONS:
+        return "unit_mismatch"
+    tender = _number(deviation.get("tender_price_with_vat") or deviation.get("tender_price"))
+    market = _number(deviation.get("median_market_price"))
+    if tender and market and max(tender / market, market / tender) > MAX_RATIO:
+        return "ratio_exceeded"
+    return None
+
+
 def assess_alarm(risk: Optional[dict], items: List[dict], min_coverage: float = AGGREGATE_MIN_COVERAGE) -> dict:
     """Classify the overall risk of one tender: none | supported | unsupported | unverified_doc."""
     if not risk:
@@ -94,15 +125,20 @@ def assess_alarm(risk: Optional[dict], items: List[dict], min_coverage: float = 
         return {"level": level, "alarm": False, "class": "none"}
 
     price_supported = None
+    why: List[str] = []
     if price_score > 0:
         by_name = {item["name"]: item for item in items}
         deviations = [d for d in breakdown.get("price_deviations", []) if d.get("risk_level") in ("high", "medium")]
         if deviations:
-            price_supported = all(observations(by_name.get(d.get("item_name"), {})) >= MIN_OBSERVATIONS for d in deviations)
+            reasons = [deviation_stands(d, by_name.get(d.get("item_name"), {})) for d in deviations]
+            price_supported = all(reason is None for reason in reasons)
+            why = sorted({reason for reason in reasons if reason})
         else:
             aggregate = breakdown.get("aggregate_risk") or {}
             coverage_share = (aggregate.get("coverage_pct") or 0) / 100.0
-            price_supported = aggregate.get("risk_level") in ("high", "medium") and coverage_share >= min_coverage
+            below = aggregate.get("deviation_pct") is not None and aggregate["deviation_pct"] <= 0
+            price_supported = aggregate.get("risk_level") in ("high", "medium") and coverage_share >= min_coverage and not below
+            why = ["below_market"] if below else []
     if price_supported is False:
         klass = "unsupported"
     elif price_supported is True:
@@ -111,7 +147,8 @@ def assess_alarm(risk: Optional[dict], items: List[dict], min_coverage: float = 
         klass = "unverified_doc"
     else:
         klass = "unsupported"  # a level without any positive component: no evidence at all
-    return {"level": level, "alarm": True, "class": klass, "price_score": price_score, "doc_score": doc_score}
+    return {"level": level, "alarm": True, "class": klass, "price_score": price_score, "doc_score": doc_score,
+            "why_unsupported": why, "criterion": "E1.16"}
 
 
 def llm_errors(usage: List[dict], parse_failures: int) -> dict:

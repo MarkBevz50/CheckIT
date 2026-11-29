@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     aggregate_min_coverage: float = 0.6
     # Minimum number of market prices under a per-item deviation for it to score (E1.13; the threshold of E4.6).
     price_min_observations: int = 3
+    # Comparability guards (E1.16): a tender/market price ratio above this in either direction is treated as a unit
+    # mismatch, not a deviation; a coefficient of variation of the market prices above this (the usual homogeneity
+    # criterion, 33 %) makes the median unreliable. Such items stay out of the score and say why.
+    price_max_ratio: float = 5.0
+    price_max_cv: float = 0.33
     # Standard VAT rate: used only to bring an item or budget price WITHOUT VAT to a price with VAT when the contract
     # does not say it (amount / amountNet); the comparison is then marked approximate (E1.8).
     vat_rate: float = 0.20

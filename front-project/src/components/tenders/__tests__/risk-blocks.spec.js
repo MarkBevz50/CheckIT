@@ -4,6 +4,8 @@ import AggregateRisk from '../AggregateRisk.vue'
 import DocumentationFindings from '../DocumentationFindings.vue'
 import RiskScore from '../RiskScore.vue'
 import SkippedItemsNotice from '../SkippedItemsNotice.vue'
+import PriceRiskList from '../PriceRiskList.vue'
+import PriceCoverage from '../PriceCoverage.vue'
 import PriceSourceBadge from '../PriceSourceBadge.vue'
 
 const base = {
@@ -126,5 +128,45 @@ describe('E1.11 import notices', () => {
   it('labels a contract price with its source', () => {
     const wrapper = mount(PriceSourceBadge, { props: { source: 'contract' } })
     expect(wrapper.text()).toBe('договір')
+  })
+})
+
+describe('E1.16 comparability notices', () => {
+  const incomparable = {
+    item_name: 'Клей для плитки', risk_level: 'incomparable', excluded_reason: 'unit_mismatch',
+    reason: 'Неспівставне порівняння, перевірте одиниці: ціни в магазинах за іншу упаковку',
+    tender_price: 6, tender_price_with_vat: 7.2, median_market_price: 633.75, deviation_pct: -98.9,
+  }
+  const below = { item_name: 'Піна', risk_level: 'low', below_market: true, reason: 'нижча за ринкову: не ознака завищення', tender_price: 215, median_market_price: 311.95, deviation_pct: -31.1 }
+
+  it('shows why an item is left out of the score and asks to check the units', () => {
+    const wrapper = mount(PriceRiskList, { props: { items: [incomparable] } })
+    expect(wrapper.get('[data-test="badge"]').text()).toBe('Неспівставне')
+    expect(wrapper.get('[data-test="excluded-reason"]').text()).toContain('неспівставні одиниці')
+    expect(wrapper.get('[data-test="excluded-reason"]').text()).toContain('Перевірте одиниці')
+    expect(wrapper.text()).toContain('З ПДВ: 7,20')
+  })
+
+  it('marks a price below the market as information, not as a risk level', () => {
+    const wrapper = mount(PriceRiskList, { props: { items: [below] } })
+    expect(wrapper.get('[data-test="badge"]').text()).toBe('Нижча за ринок')
+    expect(wrapper.find('[data-test="excluded-reason"]').exists()).toBe(false)
+  })
+
+  it('summarizes how many items were scored and why the others were not', () => {
+    const summary = { items_total: 8, items_scored: 3, items_below_market: 1, items_excluded: { unit_mismatch: 2, market_heterogeneous: 1 }, items_insufficient: 1, items_without_price: 1 }
+    const wrapper = mount(PriceCoverage, { props: { summary } })
+    expect(wrapper.get('[data-test="scored"]').text()).toContain('Оцінено 3 з 8 позицій')
+    expect(wrapper.get('[data-test="below"]').text()).toContain('не ризик')
+    const excluded = wrapper.get('[data-test="excluded"]').text()
+    expect(excluded).toContain('неспівставні одиниці: 2')
+    expect(excluded).toContain('ринкові ціни сильно різняться: 1')
+    expect(excluded).toContain('недостатньо спостережень: 1')
+    expect(excluded).toContain('без ціни: 1')
+  })
+
+  it('names a below-market aggregate as information', () => {
+    const aggregate = { ...base, risk_level: 'low', below_market: true, deviation_pct: -60, reason: 'Тендерна вартість на 60% нижчий за ринкову: це не ознака завищення' }
+    expect(mount(AggregateRisk, { props: { aggregate } }).get('[data-test="reason"]').text()).toContain('не ознака завищення')
   })
 })
