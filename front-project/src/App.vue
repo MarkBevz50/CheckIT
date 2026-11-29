@@ -52,14 +52,9 @@ export default {
           <span class="logo-green">check</span><span class="logo-red">IT</span>
         </router-link>
 
-        <nav class="app-header__nav desktop-nav" v-if="isAuthenticated">
-          <router-link to="/tenders" class="nav-link" active-class="nav-link--active">Тендери</router-link>
-          <router-link to="/search-tender" class="nav-link" active-class="nav-link--active">Prozorro</router-link>
-          <router-link to="/excel-page" class="nav-link" active-class="nav-link--active">Excel</router-link>
-          <router-link to="/xpath" class="nav-link" active-class="nav-link--active">X-Path</router-link>
-        </nav>
-        <nav class="app-header__nav desktop-nav" v-else>
-          <router-link to="/about" class="nav-link" active-class="nav-link--active">Про нас</router-link>
+        <nav class="app-header__nav desktop-nav">
+          <router-link v-if="isAuthenticated" to="/checks" class="nav-link" active-class="nav-link--active">Мої перевірки</router-link>
+          <router-link to="/method" class="nav-link" active-class="nav-link--active">Як ми рахуємо</router-link>
         </nav>
 
         <div class="app-header__actions desktop-nav">
@@ -115,12 +110,9 @@ export default {
           </div>
           <nav class="drawer__nav">
             <router-link to="/" @click="closeMenu">Головна</router-link>
-            <router-link to="/about" @click="closeMenu">Про нас</router-link>
+            <router-link v-if="isAuthenticated" to="/checks" @click="closeMenu">Мої перевірки</router-link>
+            <router-link to="/method" @click="closeMenu">Як ми рахуємо</router-link>
             <template v-if="isAuthenticated">
-              <router-link to="/tenders" @click="closeMenu">Тендери</router-link>
-              <router-link to="/search-tender" @click="closeMenu">Prozorro</router-link>
-              <router-link to="/excel-page" @click="closeMenu">Excel</router-link>
-              <router-link to="/xpath" @click="closeMenu">X-Path</router-link>
               <button type="button" class="drawer__logout" @click="handleLogout">Вийти</button>
             </template>
             <template v-else>
@@ -144,9 +136,7 @@ export default {
           <span>Технологія чесності</span>
         </div>
         <div class="app-footer__links">
-          <a href="#">Документація</a>
-          <a href="#">API</a>
-          <a href="#">Контакти</a>
+          <router-link to="/method">Як ми рахуємо</router-link>
           <span class="num">© {{ currentYear }}</span>
         </div>
       </div>
@@ -233,6 +223,9 @@ export default {
 
 /* ===== Nav links ===== */
 .nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
   padding: 6px var(--space-3);
   font-size: var(--text-base);
   font-weight: var(--font-normal);
@@ -286,8 +279,8 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--touch-target);
+  height: var(--touch-target);
   background: transparent;
   border: none;
   border-radius: var(--radius-md);
@@ -337,7 +330,9 @@ export default {
 
 .drawer__nav a,
 .drawer__logout {
-  display: block;
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   font-size: var(--text-md);
@@ -392,7 +387,8 @@ export default {
 .app-footer {
   border-top: 1px solid var(--color-border);
   background: var(--color-surface);
-  height: var(--footer-height);
+  min-height: var(--footer-height);
+  padding: var(--space-2) 0;
   display: flex;
   align-items: center;
 }
@@ -405,7 +401,8 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   font-size: 12.5px;
   color: var(--color-text-secondary);
 }
@@ -429,6 +426,9 @@ export default {
 }
 
 .app-footer__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
   color: var(--color-text-secondary);
 }
 

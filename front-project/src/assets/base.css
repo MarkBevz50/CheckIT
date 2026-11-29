@@ -126,6 +126,7 @@
 
   /* --- Layout --- */
   --header-height: 60px;
+  --touch-target: 44px; /* the smallest button, link or field a thumb can hit (mobile DoD) */
   --footer-height: 56px;
   --container-max-width: 1280px;
   --container-narrow: 1180px;
