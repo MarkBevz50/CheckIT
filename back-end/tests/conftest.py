@@ -58,3 +58,17 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+
+
+@pytest.fixture(autouse=True)
+def ua_index_in_memory(monkeypatch):
+    """The UA-ID table is a dictionary in tests (no database) and the external lookup is off and not rate limited,
+    unless a test turns it on."""
+    from app.core.config import settings
+    from app.services import ua_index
+
+    store = ua_index.MemoryTenderIdStore()
+    monkeypatch.setattr(ua_index, "get_store", lambda: store)
+    monkeypatch.setattr(ua_index, "EXTERNAL_MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(settings, "ua_id_external_lookup", False)
+    return store

@@ -19,34 +19,10 @@ logger = logging.getLogger(__name__)
 PROZORRO_SEARCH_URL = "https://prozorro.gov.ua/api/search/tenders"
 
 async def convert_ua_to_hex_id(ua_id: str) -> str:
-    """Конвертує публічний UA-ID у внутрішній 32-символьний hex ID через clarity-project."""
-    import re
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-        try:
-            # Використовуємо clarity-project як надійний індекс-агрегатор
-            response = await client.get(f"https://clarity-project.info/tender/{ua_id.lower()}")
-            response.raise_for_status()
+    """UA-ID -> tender ID (hex): our own table first, Clarity only behind UA_ID_EXTERNAL_LOOKUP (E1.7a)."""
+    from app.services.ua_index import resolve_ua_id
 
-            # Парсимо hex id з тегу canonical link сторінки
-            match = re.search(r'clarity-project\.info/tender/([0-9a-f]{32})', response.text)
-            
-            if not match:
-                logger.error(f"Не вдалося знайти hex ID для {ua_id}. HTML розмір: {len(response.text)}")
-                raise HTTPException(status_code=404, detail=f"Тендер з ID {ua_id} (hex) не знайдено.")
-
-            hex_id = match.group(1)
-            return hex_id
-
-        except httpx.HTTPStatusError as e:
-            logger.error(f"Помилка пошуку ID (проксі-сервер агрегатора): {e}")
-            if e.response.status_code == 404:
-                raise HTTPException(status_code=404, detail="Тендер з таким UA-ID не існує")
-            raise HTTPException(status_code=502, detail="Помилка при спробі знайти тендер")
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Внутрішня помилка конвертації ID: {e}")
-            raise HTTPException(status_code=500, detail=f"Внутрішня помилка пошуку тендера: {str(e)}")
+    return await resolve_ua_id(ua_id)
 
 
 @prozorro_router.get("/stores/available")
