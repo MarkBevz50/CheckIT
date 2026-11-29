@@ -20,8 +20,13 @@ logger = logging.getLogger(__name__)
 def calculate_price_deviation(
     tender_items: List[Dict[str, Any]],
     matched_items: List[Dict[str, Any]],
+    min_observations: int = 3,
 ) -> List[Dict[str, Any]]:
     """Compare tender unit prices with median market prices from store data.
+
+    A deviation scores only when it rests on at least ``min_observations`` market prices (the same threshold as the
+    market estimate of E4.6); with fewer the item gets ``insufficient_data``: the deviation is shown as a reference
+    and adds no points.
 
     For each tender item that has store matches, compute:
       - median_market_price: median of effective store prices
@@ -131,6 +136,21 @@ def calculate_price_deviation(
 
         deviation_pct = round((tender_price - median_price) / median_price * 100, 1)
 
+        if len(market_prices) < min_observations:
+            results.append({
+                "item_name": item_name,
+                "tender_price": tender_price,
+                "median_market_price": round(median_price, 2),
+                "deviation_pct": deviation_pct,
+                "observations": len(market_prices),
+                "risk_level": "insufficient_data",
+                "reason": (
+                    f"Недостатньо даних: {len(market_prices)} із {min_observations} потрібних спостережень, "
+                    f"відхилення {deviation_pct}% подано лише як довідку"
+                ),
+            })
+            continue
+
         if abs(deviation_pct) > 20:
             risk_level = "high"
         elif abs(deviation_pct) > 10:
@@ -143,6 +163,7 @@ def calculate_price_deviation(
             "tender_price": tender_price,
             "median_market_price": round(median_price, 2),
             "deviation_pct": deviation_pct,
+            "observations": len(market_prices),
             "risk_level": risk_level,
             "reason": (
                 f"Тендерна ціна {'вище' if deviation_pct > 0 else 'нижче'} "

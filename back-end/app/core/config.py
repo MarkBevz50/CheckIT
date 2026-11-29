@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # --- Risk (E1.10) -------------------------------------------------
     # Minimum share (by tender cost) of the priced items that must have a market estimate for the aggregate verdict.
     aggregate_min_coverage: float = 0.6
+    # Minimum number of market prices under a per-item deviation for it to score (E1.13; the threshold of E4.6).
+    price_min_observations: int = 3
     # Precision of the documentation analysis (share of true findings among labeled ones) below which findings stay
     # out of the overall score. A documented threshold; switching is manual through doc_findings_in_score.
     doc_findings_min_precision: float = 0.7
