@@ -132,6 +132,7 @@ class TenderItemResponse(BaseModel):
     unit_name: str
     unit_price: Optional[float] = None
     price_source: str = "tender"
+    price_vat_included: Optional[bool] = None
     # Product
     dk_code: Optional[str] = None
     brand: Optional[str] = None
@@ -183,6 +184,8 @@ class TenderResponse(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
     items: List[TenderItemResponse] = []
+    # items of the Prozorro tender that were not imported (import only), e.g. an item without a name
+    skipped_items: List[dict] = []
 
     class Config:
         from_attributes = True

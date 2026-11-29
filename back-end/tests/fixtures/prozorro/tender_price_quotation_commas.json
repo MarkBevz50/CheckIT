@@ -1,0 +1,101 @@
+{
+ "data": {
+  "id": "4c5f73889f074f5a95ea82a0090dce69",
+  "tenderID": "UA-2026-07-03-009246-a",
+  "title": "Заправки та приправи",
+  "procurementMethodType": "priceQuotation",
+  "status": "complete",
+  "value": {
+   "amount": 178908.2,
+   "currency": "UAH",
+   "valueAddedTaxIncluded": false
+  },
+  "procuringEntity": {
+   "name": "ВІЙСЬКОВА ЧАСТИНА 3018 НАЦІОНАЛЬНОЇ ГВАРДІЇ УКРАЇНИ"
+  },
+  "items": [
+   {
+    "id": "016d39d668d64e819152ca8ac0d820fa",
+    "description": "Кетчуп",
+    "quantity": 2000.0,
+    "unit": {
+     "name": "кілограм",
+     "code": "KGM"
+    },
+    "classification": {
+     "description": "Заправки та приправи",
+     "scheme": "ДК021",
+     "id": "15870000-7"
+    }
+   },
+   {
+    "id": "ffdbca4a263041c5a4a8152c3e022382",
+    "description": "Перець чорний, мелений",
+    "quantity": 250000.0,
+    "unit": {
+     "name": "грам",
+     "code": "GRM"
+    },
+    "classification": {
+     "description": "Заправки та приправи",
+     "scheme": "ДК021",
+     "id": "15870000-7"
+    }
+   },
+   {
+    "id": "9bb1727c7d9f485f8664163feb64f0eb",
+    "description": "Порошок гірчичний, сорт перший, ДСТУ 4842",
+    "quantity": 180.0,
+    "unit": {
+     "name": "кілограм",
+     "code": "KGM"
+    },
+    "classification": {
+     "description": "Заправки та приправи",
+     "scheme": "ДК021",
+     "id": "15870000-7"
+    }
+   },
+   {
+    "id": "93ed146b6e97490ca65a4d53372ec98a",
+    "description": "Оцет столовий (розчин оцтової кислоти), 9%",
+    "quantity": 500.0,
+    "unit": {
+     "name": "літр",
+     "code": "LTR"
+    },
+    "classification": {
+     "description": "Заправки та приправи",
+     "scheme": "ДК021",
+     "id": "15870000-7"
+    }
+   }
+  ],
+  "contracts": [
+   {
+    "id": "ac818dc5a2ac4fdd85d254ee77ec9d1c",
+    "status": "cancelled",
+    "awardID": "0d1d44f54b6c47b78799e8457933af42",
+    "contractID": "UA-2026-07-03-009246-a-a1",
+    "value": {
+     "amount": 177478.0,
+     "currency": "UAH",
+     "valueAddedTaxIncluded": false,
+     "amountNet": 177478.0
+    }
+   },
+   {
+    "id": "bdf168f9e35e4e28b22f10daac65a56b",
+    "status": "active",
+    "awardID": "79b86aee3b554a13b6237c3e95858374",
+    "contractID": "UA-2026-07-03-009246-a-a2",
+    "value": {
+     "amount": 213660.0,
+     "currency": "UAH",
+     "valueAddedTaxIncluded": true,
+     "amountNet": 178050.0
+    }
+   }
+  ]
+ }
+}

@@ -3,6 +3,8 @@ import { mount } from '@vue/test-utils'
 import AggregateRisk from '../AggregateRisk.vue'
 import DocumentationFindings from '../DocumentationFindings.vue'
 import RiskScore from '../RiskScore.vue'
+import SkippedItemsNotice from '../SkippedItemsNotice.vue'
+import PriceSourceBadge from '../PriceSourceBadge.vue'
 
 const base = {
   path: 'tender_prices',
@@ -97,5 +99,23 @@ describe('DocumentationFindings titles and note', () => {
     expect(wrapper.text()).not.toContain('zzz_unknown_code')
     expect(wrapper.get('[data-test="note"]').text()).toContain('поки неточно')
     expect(wrapper.get('[data-test="note"]').text()).toContain('а не висновок про порушення')
+  })
+})
+
+describe('E1.11 import notices', () => {
+  it('lists the items that were not imported', () => {
+    const items = [{ position: 2, name: '', reason: 'позиція без назви' }]
+    const wrapper = mount(SkippedItemsNotice, { props: { items } })
+    expect(wrapper.get('[data-test="count"]').text()).toContain('1')
+    expect(wrapper.get('[data-test="skipped-item"]').text()).toContain('позиція без назви')
+  })
+
+  it('shows nothing when no item was skipped', () => {
+    expect(mount(SkippedItemsNotice, { props: { items: [] } }).find('[data-test="skipped"]').exists()).toBe(false)
+  })
+
+  it('labels a contract price with its source', () => {
+    const wrapper = mount(PriceSourceBadge, { props: { source: 'contract' } })
+    expect(wrapper.text()).toBe('договір')
   })
 })

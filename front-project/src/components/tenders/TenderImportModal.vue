@@ -21,13 +21,20 @@
       </div>
 
       <div v-if="error" class="alert alert-error">{{ error }}</div>
+
+      <SkippedItemsNotice :items="skipped" />
     </div>
 
     <template #footer>
-      <AppButton variant="secondary" @click="close">Скасувати</AppButton>
-      <AppButton :disabled="!prozorroId || loading" :loading="loading" @click="handleImport">
-        Імпортувати
-      </AppButton>
+      <template v-if="importedTender">
+        <AppButton @click="openImported">Відкрити тендер</AppButton>
+      </template>
+      <template v-else>
+        <AppButton variant="secondary" @click="close">Скасувати</AppButton>
+        <AppButton :disabled="!prozorroId || loading" :loading="loading" @click="handleImport">
+          Імпортувати
+        </AppButton>
+      </template>
     </template>
   </AppModal>
 </template>
@@ -38,11 +45,12 @@ import AppModal from '@/components/AppModal.vue'
 import AppButton from '@/components/AppButton.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import FormGroup from '@/components/FormGroup.vue'
+import SkippedItemsNotice from '@/components/tenders/SkippedItemsNotice.vue'
 import { useTendersStore } from '@/stores/tenders'
 
 export default {
   name: 'TenderImportModal',
-  components: { AppModal, AppButton, AppIcon, FormGroup },
+  components: { AppModal, AppButton, AppIcon, FormGroup, SkippedItemsNotice },
   props: {
     modelValue: { type: Boolean, default: true },
   },
@@ -53,6 +61,8 @@ export default {
     const prozorroId = ref('')
     const loading = ref(false)
     const error = ref(null)
+    const skipped = ref([])
+    const importedTender = ref(null)
 
     watch(() => props.modelValue, (v) => { open.value = v })
     watch(open, (v) => {
@@ -68,6 +78,12 @@ export default {
       error.value = null
       try {
         const tender = await store.importFromProzorro(prozorroId.value)
+        if (tender?.skipped_items?.length) {
+          // some items were not imported: show which, and let the user open the tender when they have read it
+          skipped.value = tender.skipped_items
+          importedTender.value = tender
+          return
+        }
         emit('imported', tender)
         close()
       } catch (err) {
@@ -77,7 +93,12 @@ export default {
       }
     }
 
-    return { open, prozorroId, loading, error, handleImport, close }
+    const openImported = () => {
+      emit('imported', importedTender.value)
+      close()
+    }
+
+    return { open, prozorroId, loading, error, skipped, importedTender, handleImport, openImported, close }
   },
 }
 </script>

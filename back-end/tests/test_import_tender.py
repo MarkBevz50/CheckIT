@@ -16,6 +16,8 @@ from tests.helpers import FakeResponse, load_json
 WITH_UNIT_PRICE = "tender_with_unit_price"
 SINGLE_ITEM = "tender_single_item_no_unit_price"
 MANY_ITEMS = "tender_many_items_no_unit_price"
+COMMAS = "tender_price_quotation_commas"  # C04 of the control set: 4 items, names with several commas, priceQuotation
+COMMAS_CONTRACT = "contract_price_quotation_commas"
 
 
 def fixture(name):
@@ -82,8 +84,9 @@ def prozorro(monkeypatch):
     served = {}
 
     def fake_get(url, *args, **kwargs):
-        for tender_id, body in served.items():
-            if url.endswith(f"/tenders/{tender_id}"):
+        for key, body in served.items():
+            # a key is a tender id, or "contracts/<id>" for a contract
+            if url.endswith(f"/tenders/{key}") or ("/" in key and url.endswith(f"/{key}")):
                 return FakeResponse(200, body)
         return FakeResponse(404, {"errors": [{"description": "Not Found"}]})
 
@@ -149,40 +152,117 @@ def test_single_item_price_is_derived_from_the_total(client_for, prozorro, marke
     assert response.json()["total_amount"] == pytest.approx(150787.58)
 
 
-@pytest.fixture
-def many_items_from_documents(monkeypatch, prozorro):
-    """The recorded multi-item tender has no usable item names/prices, so the importer reads
-    the documents; replace that step with a fixed result (no downloads in tests)."""
-    from app.prozorro_functionality import prozorro as prozorro_module
-
+def test_a_tender_with_many_items_and_no_prices_keeps_every_item_unpriced(client_for, prozorro, market):
+    # the recorded multi-item tender has 11 items and no unit prices (names with commas used to send the importer to the
+    # documents and drop items); nothing is estimated from the market any more
     prozorro[hex_id(MANY_ITEMS)] = fixture(MANY_ITEMS)
-
-    async def fake_parse_documents(urls):
-        return [
-            {"name": "Борошно пшеничне", "quantity": 1000, "unit_name": "кг", "unit_price": 25.0},
-            {"name": "Пластівці вівсяні", "quantity": 200, "unit_name": "кг", "unit_price": " "},
-        ]
-
-    monkeypatch.setattr(prozorro_module, "parse_documents", fake_parse_documents)
-
-
-def test_missing_price_falls_back_to_the_market_median(client_for, many_items_from_documents, market):
     market["products"] = [{"price": 100.0}, {"price_on_sale": 80.0}, {"price": 120.0}]
     response = client_for().post(f"/tenders/import/{hex_id(MANY_ITEMS)}")
 
     assert response.status_code == 201
-    first, second = response.json()["items"]
-    assert (first["unit_price"], first["price_source"]) == (25.0, "tender")
-    assert (second["unit_price"], second["price_source"]) == (100.0, "market_estimate")
-    assert market["queries"] == ["Пластівці вівсяні"]
+    items = response.json()["items"]
+    assert len(items) == 11
+    assert {(i["unit_price"], i["price_source"]) for i in items} == {(None, "unknown")}
+    assert market["queries"] == []  # the import does not search the stores any more
 
 
-def test_price_is_unknown_when_the_market_has_nothing(client_for, many_items_from_documents, market):
-    market["products"] = []
-    response = client_for().post(f"/tenders/import/{hex_id(MANY_ITEMS)}")
+# ---- E1.11: items with commas in names, prices from the contract ---------
 
-    second = response.json()["items"][1]
-    assert (second["unit_price"], second["price_source"]) == (None, "unknown")
+def serve_commas_tender(prozorro, contract=True):
+    prozorro[hex_id(COMMAS)] = fixture(COMMAS)
+    if contract:
+        prozorro["contracts/" + fixture(COMMAS_CONTRACT)["data"]["id"]] = fixture(COMMAS_CONTRACT)
+
+
+def test_no_item_is_lost_because_of_commas_in_names(client_for, prozorro, market):
+    # C04: "Порошок гірчичний, сорт перший, ДСТУ 4842" has 3 parts; the old rule dropped it and every item after it
+    serve_commas_tender(prozorro, contract=False)
+    response = client_for().post(f"/tenders/import/{hex_id(COMMAS)}")
+
+    assert response.status_code == 201
+    items = response.json()["items"]
+    assert [i["name"] for i in items] == [
+        "Кетчуп", "Перець чорний, мелений", "Порошок гірчичний, сорт перший, ДСТУ 4842", "Оцет столовий (розчин оцтової кислоти), 9%",
+    ]
+    assert response.json()["skipped_items"] == []
+
+
+def test_without_a_contract_the_catalogue_items_have_no_price_and_no_market_estimate(client_for, prozorro, market):
+    serve_commas_tender(prozorro, contract=False)
+    market["products"] = [{"price": 100.0}]
+    items = client_for().post(f"/tenders/import/{hex_id(COMMAS)}").json()["items"]
+
+    assert {(i["unit_price"], i["price_source"]) for i in items} == {(None, "unknown")}
+    assert market["queries"] == []
+
+
+def test_unit_prices_come_from_the_contract_with_their_vat_flag(client_for, prozorro, market):
+    serve_commas_tender(prozorro)
+    items = client_for().post(f"/tenders/import/{hex_id(COMMAS)}").json()["items"]
+
+    assert [(i["unit_price"], i["price_source"], i["price_vat_included"]) for i in items] == [
+        (57.0, "contract", False), (0.246, "contract", False), (87.0, "contract", False), (45.0, "contract", False),
+    ]
+    assert market["queries"] == []
+
+
+def tender_with_items(tender_id, items, contracts=(), total=100.0):
+    return {"data": {
+        "id": tender_id, "title": "Тест", "value": {"amount": total, "currency": "UAH", "valueAddedTaxIncluded": True},
+        "procuringEntity": {"name": "Замовник"}, "contracts": list(contracts),
+        "items": [{"id": i["id"], "description": i["name"], "quantity": i.get("quantity", 2.0),
+                   "unit": {"name": "шт", **({"value": {"amount": i["price"], "valueAddedTaxIncluded": False}} if "price" in i else {})}}
+                  for i in items],
+    }}
+
+
+def contract_with(contract_id, prices):
+    return {"data": {"id": contract_id, "status": "active", "items": [
+        {"id": item_id, "unit": {"value": {"amount": amount, "valueAddedTaxIncluded": True}}} for item_id, amount in prices.items()
+    ]}}
+
+
+def test_price_in_the_tender_wins_over_the_contract(client_for, prozorro, market):
+    prozorro["t1"] = tender_with_items("t1", [{"id": "i1", "name": "Сир", "price": 10.0}, {"id": "i2", "name": "Масло"}],
+                                       contracts=[{"id": "c1", "status": "active"}])
+    prozorro["contracts/c1"] = contract_with("c1", {"i1": 99.0, "i2": 20.0})
+    first, second = client_for().post("/tenders/import/t1").json()["items"]
+
+    assert (first["unit_price"], first["price_source"], first["price_vat_included"]) == (10.0, "tender", False)
+    assert (second["unit_price"], second["price_source"], second["price_vat_included"]) == (20.0, "contract", True)
+
+
+def test_contract_price_wins_over_the_price_derived_from_the_lot(client_for, prozorro, market):
+    prozorro["t2"] = tender_with_items("t2", [{"id": "i1", "name": "Сир", "quantity": 4.0}], contracts=[{"id": "c1", "status": "active"}], total=100.0)
+    prozorro["contracts/c1"] = contract_with("c1", {"i1": 30.0})
+    [item] = client_for().post("/tenders/import/t2").json()["items"]
+
+    assert (item["unit_price"], item["price_source"]) == (30.0, "contract")  # not 100 / 4 = 25
+
+
+def test_a_single_item_without_a_contract_price_uses_the_lot_total(client_for, prozorro, market):
+    prozorro["t3"] = tender_with_items("t3", [{"id": "i1", "name": "Сир", "quantity": 4.0}], total=100.0)
+    [item] = client_for().post("/tenders/import/t3").json()["items"]
+
+    assert (item["unit_price"], item["price_source"], item["price_vat_included"]) == (25.0, "tender", True)
+
+
+def test_cancelled_contracts_and_unreadable_contracts_give_no_price(client_for, prozorro, market):
+    prozorro["t4"] = tender_with_items("t4", [{"id": "i1", "name": "Сир"}, {"id": "i2", "name": "Масло"}],
+                                       contracts=[{"id": "gone", "status": "cancelled"}, {"id": "missing", "status": "active"}])
+    prozorro["contracts/gone"] = contract_with("gone", {"i1": 5.0, "i2": 6.0})  # served, but cancelled: ignored
+    response = client_for().post("/tenders/import/t4")  # contracts/missing is a 404
+
+    assert response.status_code == 201
+    assert {(i["unit_price"], i["price_source"]) for i in response.json()["items"]} == {(None, "unknown")}
+
+
+def test_an_item_without_a_name_is_reported_not_silently_dropped(client_for, prozorro, market):
+    prozorro["t5"] = tender_with_items("t5", [{"id": "i1", "name": "Сир", "price": 10.0}, {"id": "i2", "name": " ", "price": 5.0}])
+    body = client_for().post("/tenders/import/t5").json()
+
+    assert [i["name"] for i in body["items"]] == ["Сир"]
+    assert body["skipped_items"] == [{"position": 2, "name": "", "reason": "позиція без назви"}]
 
 
 # ---- classification ---------------------------------------------------

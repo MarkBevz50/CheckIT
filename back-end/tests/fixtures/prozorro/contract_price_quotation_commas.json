@@ -1,0 +1,73 @@
+{
+ "data": {
+  "id": "bdf168f9e35e4e28b22f10daac65a56b",
+  "status": "active",
+  "value": {
+   "amount": 213660.0,
+   "currency": "UAH",
+   "valueAddedTaxIncluded": true,
+   "amountNet": 178050.0
+  },
+  "tender_id": "4c5f73889f074f5a95ea82a0090dce69",
+  "contractID": "UA-2026-07-03-009246-a-a2",
+  "awardID": "79b86aee3b554a13b6237c3e95858374",
+  "items": [
+   {
+    "id": "016d39d668d64e819152ca8ac0d820fa",
+    "description": "Кетчуп, 1 кг",
+    "quantity": 2000.0,
+    "unit": {
+     "name": "кілограм",
+     "value": {
+      "amount": 57.0,
+      "currency": "UAH",
+      "valueAddedTaxIncluded": false
+     },
+     "code": "KGM"
+    }
+   },
+   {
+    "id": "ffdbca4a263041c5a4a8152c3e022382",
+    "description": "Перець чорний, мелений, 1 г",
+    "quantity": 250000.0,
+    "unit": {
+     "name": "грам",
+     "value": {
+      "amount": 0.246,
+      "currency": "UAH",
+      "valueAddedTaxIncluded": false
+     },
+     "code": "GRM"
+    }
+   },
+   {
+    "id": "9bb1727c7d9f485f8664163feb64f0eb",
+    "description": "Порошок гірчичний, сорт перший, ДСТУ 4842, 1 кг",
+    "quantity": 180.0,
+    "unit": {
+     "name": "кілограм",
+     "value": {
+      "amount": 87.0,
+      "currency": "UAH",
+      "valueAddedTaxIncluded": false
+     },
+     "code": "KGM"
+    }
+   },
+   {
+    "id": "93ed146b6e97490ca65a4d53372ec98a",
+    "description": "Оцет столовий (розчин оцтової кислоти), 9%, 1 л",
+    "quantity": 500.0,
+    "unit": {
+     "name": "літр",
+     "value": {
+      "amount": 45.0,
+      "currency": "UAH",
+      "valueAddedTaxIncluded": false
+     },
+     "code": "LTR"
+    }
+   }
+  ]
+ }
+}

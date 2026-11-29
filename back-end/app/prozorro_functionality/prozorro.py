@@ -258,13 +258,33 @@ def convert_doc_to_pdf(doc_content: bytes) -> bytes:
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def validate_name(name, max_elements=2):
-    items = name.split(",")
+CONTRACT_STATUSES_WITH_PRICES = ("active", "pending")
 
-    if len(items) > max_elements:
-        return False
 
-    return True
+def get_contract_item_prices(tender: dict) -> dict:
+    """Unit prices of the tender's items from its contracts: {item id: (unit price, valueAddedTaxIncluded)}.
+
+    The tender of a catalogue procedure (priceQuotation) has no unit price, the contract has it in
+    items[].unit.value; contract items keep the id of the tender items. Cancelled and terminated contracts are
+    ignored. A contract that cannot be read is skipped: prices from the contract are a bonus, not a requirement.
+    """
+    prices = {}
+    for entry in tender.get("contracts") or []:
+        if entry.get("status") not in CONTRACT_STATUSES_WITH_PRICES or not entry.get("id"):
+            continue
+        try:
+            response = requests.get(f"{BASE_URL}/contracts/{entry['id']}")
+            response.raise_for_status()
+            contract_items = (response.json().get("data") or {}).get("items") or []
+        except Exception as err:
+            logger.warning(f"Contract {entry.get('id')} could not be read, its prices are skipped: {err}")
+            continue
+        for item in contract_items:
+            value = (item.get("unit") or {}).get("value") or {}
+            amount = value.get("amount")
+            if item.get("id") and isinstance(amount, (int, float)) and amount > 0:
+                prices[item["id"]] = (float(amount), value.get("valueAddedTaxIncluded"))
+    return prices
 
 
 async def get_contract_info(contract_id):
@@ -275,33 +295,31 @@ async def get_contract_info(contract_id):
 
     if 'items' in contract:
         items = []
+        tender_vat = (contract.get("value") or {}).get("valueAddedTaxIncluded")
         for item in contract['items']:
             name = item.get('description', ' ')
             quantity = item.get('quantity', ' ')
             unit_name = item.get('unit', {}).get('name', 'од.')
-            unit_price = item.get('unit', {}).get('value', {}).get('amount', ' ')
-            data = {'name': name, 'quantity': quantity, 'unit_name': unit_name, 'unit_price': unit_price}
+            unit_value = item.get('unit', {}).get('value') or {}
+            unit_price = unit_value.get('amount', ' ')
+            data = {
+                'id': item.get('id'), 'name': name, 'quantity': quantity, 'unit_name': unit_name, 'unit_price': unit_price,
+                # the flag is kept with the price it belongs to (E1.8 compares prices in one VAT basis)
+                'vat_included': unit_value.get('valueAddedTaxIncluded', tender_vat) if unit_price != ' ' else None,
+            }
 
-            # if the last one price for unit is not defined, then it tries to calculate it automatically, if there is only one item,
-            # otherwise it will parse the documents to find all information there
-            if unit_price == ' ':
-                # here i am validating name in response for better filtration, because if there are a lot of commas this name is incorrect, it might have a lot of element names in it,
-                # for example without this filter response can be: [{'name': 'Господарські товари( грунт,стрічка малярна,пінопласт,ніж канцелярський, клей Перфлікс)',
-                # 'quantity': 15.0, 'unit_name': 'штука', 'unit_price': 63.733333333333334, 'total_price': 956.0}], its bad response for selenium price parsing,
-                # because it has not clear name
-                if len(contract['items']) == 1 and validate_name(name):
-                    total_price = contract.get("value", {}).get("amount", " ")
-                    if not total_price == " ":
-                        data['total_price'] = total_price
-                        data["unit_price"] = float(total_price) / float(quantity)
-                    items.append(data)
-                    return items
-                else:
-                    if validate_name(name):
-                        items.append(data)
-                        continue
-                    else:
-                        break
+            # No unit price on the item. With ONE item the price is derived from the lot total (marked, so that the
+            # contract price, which is more precise, can take precedence). Otherwise the item is kept without a price:
+            # an old rule dropped names with more than two commas and stopped the loop, losing the items after them.
+            if unit_price == ' ' and len(contract['items']) == 1:
+                total_price = contract.get("value", {}).get("amount", " ")
+                try:
+                    data["unit_price"] = float(total_price) / float(quantity)
+                    data['total_price'] = total_price
+                    data['price_derived'] = True
+                    data['vat_included'] = tender_vat
+                except (ValueError, TypeError, ZeroDivisionError):
+                    pass
 
             items.append(data)
 

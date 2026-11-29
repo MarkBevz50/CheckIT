@@ -74,9 +74,12 @@ class TenderItem(Base):
     # How unit_price was determined:
     #   'tender'          — taken from Prozorro items[].unit.value.amount or the tender document
     #   'market_estimate' — inferred from live store prices (proxy), because the document had no unit price
+    #   'contract'        — unit price of the item in the tender's contract (items[].unit.value), E1.11
     #   'manual'          — user entered the price by hand
     #   'unknown'         — no price available; shown as "—" in UI, excluded from risk analysis
     price_source = Column(String(20), nullable=False, default="tender", server_default="tender")
+    # valueAddedTaxIncluded of the price as Prozorro gives it (None = unknown); E1.8 compares prices in one basis
+    price_vat_included = Column(Boolean, nullable=True)
 
     # Product-specific
     dk_code = Column(String(50), nullable=True)
