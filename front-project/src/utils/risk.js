@@ -54,3 +54,19 @@ export function coverageParts(summary) {
   if (summary.items_without_price) parts.push({ key: 'no_price', text: `без ціни: ${summary.items_without_price}` })
   return parts
 }
+
+// "з 1 позиції", "з 4 позицій", "з 21 позиції": the genitive after "з"
+export const positionsGenitive = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'позиції' : 'позицій')
+
+// The basis of the score (E1.14): "на основі N з M позицій", and an accent when N is 1.
+// N is the items that carry the score (the API's price_summary.items_scored), M all items of the tender.
+export function scoreBasis(risk) {
+  const summary = risk?.price_summary
+  if (!summary || !summary.items_total || isInsufficient(risk)) return null
+  const scored = summary.items_scored || 0
+  return {
+    text: `на основі ${scored} з ${summary.items_total} ${positionsGenitive(summary.items_total)}`,
+    single: scored === 1,
+    singleText: 'оцінка за однією позицією',
+  }
+}
