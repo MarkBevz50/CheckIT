@@ -14,10 +14,10 @@ _NUMBER = r"(\d+(?:[.,]\d+)?)"
 # (dimension, pattern, amount of the base unit in one matched unit); base units: m2, m, g, ml, piece
 _PACK_PATTERNS = [
     ("area", re.compile(_NUMBER + r"\s*(?:кв\.?\s?м|м\s?2|м²|м\^2)", re.I), 1.0),
-    ("mass", re.compile(_NUMBER + r"\s*(?:кг|кілограм\w*)(?![\w/\\])", re.I), 1000.0),
-    ("mass", re.compile(_NUMBER + r"\s*(?:г|гр|грам\w*)(?![\w/\\])", re.I), 1.0),
-    ("volume", re.compile(_NUMBER + r"\s*(?:л|літр\w*)(?![\w/\\])", re.I), 1000.0),
-    ("volume", re.compile(_NUMBER + r"\s*мл(?![\w/\\])", re.I), 1.0),
+    ("mass", re.compile(_NUMBER + r"\s*(?:кг|кілограм\w*|kg)(?![\w/\\])", re.I), 1000.0),
+    ("mass", re.compile(_NUMBER + r"\s*(?:г|гр|грам\w*|g)(?![\w/\\])", re.I), 1.0),
+    ("volume", re.compile(_NUMBER + r"\s*(?:л|літр\w*|l)(?![\w/\\])", re.I), 1000.0),
+    ("volume", re.compile(_NUMBER + r"\s*(?:мл|ml)(?![\w/\\])", re.I), 1.0),
     ("length", re.compile(_NUMBER + r"\s*(?:м\.?\s?п\.?|м)(?![\wº²/\\])", re.I), 1.0),
     ("piece", re.compile(_NUMBER + r"\s*(?:шт|штук\w*|од)(?![\w])", re.I), 1.0),
 ]
@@ -66,7 +66,30 @@ def offer_packs(title: Optional[str]) -> List[Tuple[str, float]]:
     return packs
 
 
-def units_mismatch(unit_name: Optional[str], title: Optional[str]) -> Optional[str]:
+_MEASURES = ("area", "length", "mass", "volume")
+_NAME_TOLERANCE = 0.10  # a 10.5 kg item and a 10 kg offer are the same pack; 5.3 kg and 600 ml are not
+
+
+def _declared_measures(text: Optional[str]) -> List[Tuple[str, float]]:
+    return [(kind, amount) for kind, amount in offer_packs(text) if kind in _MEASURES]
+
+
+def _size_mismatch(item_name: Optional[str], title: Optional[str]) -> Optional[str]:
+    """The tender item is a piece (or a package) whose size is in its NAME ("... 5,3кг"): the offer must declare a
+    pack of the same dimension and about the same size. A different dimension (mass against volume) counts as a
+    mismatch; an offer that declares no pack at all is not judged."""
+    wanted = _declared_measures(item_name)
+    offered = _declared_measures(title)
+    if not wanted or not offered:
+        return None
+    for kind, amount in offered:
+        for want_kind, want_amount in wanted:
+            if kind == want_kind and abs(amount - want_amount) <= _NAME_TOLERANCE * want_amount:
+                return None
+    return "розмір або вимір упаковки інший, ніж у назві позиції тендера"
+
+
+def units_mismatch(unit_name: Optional[str], title: Optional[str], item_name: Optional[str] = None) -> Optional[str]:
     """Why a store offer is NOT priced for the tender unit, or None when no mismatch is explicit.
 
     * the tender unit is a measure (m2, m, kg, l) and the title declares a pack of the same dimension of another size
@@ -74,16 +97,18 @@ def units_mismatch(unit_name: Optional[str], title: Optional[str]) -> Optional[s
     * the tender unit is m2 and the title declares only a length (a roll "1.5 x 50 m")
     * the tender unit is a measure and the title declares a count of pieces above one (a set of 10 pcs)
     * the tender unit is a piece and the title declares a set of several pieces
+    * the tender unit is a piece or a package and the NAME of the item declares a size (a 5.3 kg canister), while the
+      title declares another size or another dimension (600 ml, a different measure than mass)
     A title that declares nothing recognizable is not a mismatch: absence of evidence is not evidence.
     """
     unit = tender_unit(unit_name)
     if unit is None:
-        return None
+        return _size_mismatch(item_name, title)
     dimension, base = unit
     packs = offer_packs(title)
     counts = [amount for kind, amount in packs if kind == "piece" and amount > 1]
     if dimension == "piece":
-        return f"набір із {counts[0]:g} шт" if counts else None
+        return f"набір із {counts[0]:g} шт" if counts else _size_mismatch(item_name, title)
     same = [amount for kind, amount in packs if kind == dimension]
     if same:
         if any(abs(amount - base) <= _TOLERANCE * base for amount in same):

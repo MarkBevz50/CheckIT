@@ -48,7 +48,7 @@ def _estimate_market(
         price = _positive_float(match.get("price_on_sale") or match.get("price"))
         if price is None:
             continue
-        if units_mismatch(tender_item.get("unit_name"), match.get("title")):
+        if units_mismatch(tender_item.get("unit_name"), match.get("title"), tender_item.get("name")):
             mismatched += 1
             continue
         prices.append(price)

@@ -68,3 +68,35 @@ def test_explicit_mismatches(unit, title):
 )
 def test_no_explicit_mismatch(unit, title):
     assert units_mismatch(unit, title) is None
+
+
+# ---- the size in the NAME of a piece item (C07 "Очисник салону Textile Boss 5,3кг") ----------------
+
+@pytest.mark.parametrize(
+    "item_name, title",
+    [
+        ('Очисник салону "Textile Boss" 5,3кг', "Засіб для очищення тканин K2 Tapis Aero 600 мл з щіткою"),  # mass vs volume
+        ('Очисник салону "Textile Boss" 5,3кг', "Очисник оббивки 1 кг"),  # another size of the same dimension
+        ('Холодний віск "Cherry wax" 4,8 кг', "Віск холодний NOWAX 5L"),  # kg against litres: different dimensions
+    ],
+)
+def test_a_piece_with_a_size_in_its_name_is_not_comparable_with_another_size_or_dimension(item_name, title):
+    assert units_mismatch("штука", title, item_name)
+
+
+@pytest.mark.parametrize(
+    "item_name, title",
+    [
+        ('Автошампунь "X Foam" 20кг', "Автошампунь X Foam 20 кг каністра"),
+        ('Активна піна "Turbo X10" 10,5 кг', "Активна піна 10 кг"),  # within 10 %
+        ('Очисник салону "Textile Boss" 5,3кг', "Засіб для чистки тканин Dr.Marcus"),  # the offer declares nothing
+        ("Кетчуп", "Кетчуп 450 г"),  # no size in the tender name
+    ],
+)
+def test_a_piece_with_a_size_in_its_name_is_compared_when_the_pack_matches_or_is_not_declared(item_name, title):
+    assert units_mismatch("штука", title, item_name) is None
+
+
+def test_the_name_size_does_not_apply_when_the_tender_unit_is_a_measure():
+    # a price per kilogram: a "4,8 кг" in the name does not matter, the unit decides
+    assert units_mismatch("кілограм", "Віск 1 кг", 'Віск "Cherry wax" 4,8 кг') is None

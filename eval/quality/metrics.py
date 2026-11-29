@@ -102,7 +102,7 @@ def deviation_stands(deviation: dict, item: dict) -> Optional[str]:
         return "below_market"
     relevant = set(item.get("relevant_urls") or [])
     offers = [c for c in item.get("candidates", []) if c.get("url") in relevant and _number(c.get("price_on_sale") or c.get("price"))]
-    comparable = [c for c in offers if not units_mismatch(item.get("unit_name"), c.get("title"))]
+    comparable = [c for c in offers if not units_mismatch(item.get("unit_name"), c.get("title"), item.get("name"))]
     if len(comparable) < MIN_OBSERVATIONS:
         return "unit_mismatch"
     tender = _number(deviation.get("tender_price_with_vat") or deviation.get("tender_price"))
