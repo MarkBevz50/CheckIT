@@ -4,6 +4,9 @@
       Оцінено {{ summary.items_scored }} з {{ summary.items_total }} позицій
       <span v-if="summary.items_below_market" data-test="below"> (з них {{ summary.items_below_market }} з ціною нижчою за ринок: це інформація, не ризик)</span>
     </p>
+    <p v-if="summary.offers_converted" class="coverage__rest" data-test="converted">
+      Ціни {{ summary.offers_converted }} пропозицій перераховано на одиницю тендера (упаковка з назви чи даних магазину).
+    </p>
     <p v-if="parts.length" class="coverage__rest" data-test="excluded">
       Не враховано в балі: {{ parts.map((p) => p.text).join('; ') }}.
     </p>

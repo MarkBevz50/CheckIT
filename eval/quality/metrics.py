@@ -18,9 +18,10 @@ Definitions (also in PLAN/DIPLOMA_NOTES.md, section "Метрики якості
   c10                           the expected behavior of C10: no relevant matches at all
 """
 
+import statistics
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from app.services.units import units_mismatch
+from app.services.units import analyze_offer, units_mismatch
 
 POSITIVE = ("same", "analog")
 MIN_OBSERVATIONS = 3
@@ -48,6 +49,44 @@ def ratio(numerator: float, denominator: float) -> Optional[float]:
 
 def coverage(items: List[dict], k: int) -> Optional[float]:
     return ratio(sum(1 for item in items if observations(item) >= k), len(items))
+
+
+def priced_offers(item: dict) -> List[dict]:
+    """The relevant offers of an item that carry a price."""
+    relevant = set(item.get("relevant_urls") or [])
+    return [c for c in item.get("candidates", []) if c.get("url") in relevant and _number(c.get("price_on_sale") or c.get("price"))]
+
+
+def offer_analyses(item: dict) -> List[dict]:
+    """Every priced relevant offer analysed per unit of the tender (E2.5): status ok / pack_unknown / mismatch."""
+    return [
+        analyze_offer(item.get("unit_name"), item.get("name"), c, _number(c.get("price_on_sale") or c.get("price")), item.get("unit_code"))
+        for c in priced_offers(item)
+    ]
+
+
+def comparable_count(item: dict) -> int:
+    """Offers with a known package (converted or exactly one unit): the observations that may raise an alarm."""
+    return sum(1 for a in offer_analyses(item) if a["status"] == "ok")
+
+
+def comparable_count_legacy(item: dict) -> int:
+    """What E1.16 counted as comparable: every offer without an EXPLICIT unit mismatch (an offer with no package at
+    all counted as comparable). Kept to show the before and after of E2.5 on the same snapshot."""
+    return sum(1 for c in priced_offers(item) if not units_mismatch(item.get("unit_name"), c.get("title"), item.get("name")))
+
+
+def pack_unknown_item(item: dict) -> bool:
+    """The offers exist but too few have a known package: the item cannot raise an alarm because of the packages."""
+    analyses = offer_analyses(item)
+    known = sum(1 for a in analyses if a["status"] == "ok")
+    unknown = sum(1 for a in analyses if a["status"] == "pack_unknown")
+    return known < MIN_OBSERVATIONS <= known + unknown
+
+
+def comparable_coverage(items: List[dict], k: int, legacy: bool = False) -> Optional[float]:
+    count = comparable_count_legacy if legacy else comparable_count
+    return ratio(sum(1 for item in items if count(item) >= k), len(items))
 
 
 def label_index(labels: dict, pair_rows: Iterable[dict]) -> Dict[Tuple[str, str], str]:
@@ -85,14 +124,14 @@ def match_quality(items: List[dict], labeled: Dict[Tuple[str, str], str]) -> dic
 
 
 def deviation_stands(deviation: dict, item: dict) -> Optional[str]:
-    """None when a deviation that scores really stands, else why it does not (the criterion of E1.16).
+    """None when a deviation that scores really stands, else why it does not (the criterion of E1.16, on the converted
+    prices of E2.5).
 
     A false alarm is an alarm that rests on an incomparable comparison, not only on too few observations:
-    * fewer than 3 relevant priced offers;
+    * fewer than 3 relevant priced offers, or fewer than 3 with a KNOWN package (the others are pack_unknown or cannot
+      be converted: another dimension, a set of pieces);
     * the tender price is BELOW the market (it is not evidence of an overstated price);
-    * fewer than 3 relevant offers are priced for the tender unit (an explicit pack or unit mismatch: a price per
-      roll of 20 m2 against a price per m2, a 350 g pack against a price per kg);
-    * the tender and the market price differ more than MAX_RATIO times: a unit artifact, not a deviation.
+    * the tender and the market price per unit differ more than MAX_RATIO times: a unit artifact, not a deviation.
     The labeling of pairs checked the PRODUCT but not the unit, so the older criterion was optimistic.
     """
     if observations(item) < MIN_OBSERVATIONS:
@@ -100,13 +139,12 @@ def deviation_stands(deviation: dict, item: dict) -> Optional[str]:
     pct = deviation.get("deviation_pct")
     if pct is not None and pct <= 0:
         return "below_market"
-    relevant = set(item.get("relevant_urls") or [])
-    offers = [c for c in item.get("candidates", []) if c.get("url") in relevant and _number(c.get("price_on_sale") or c.get("price"))]
-    comparable = [c for c in offers if not units_mismatch(item.get("unit_name"), c.get("title"), item.get("name"))]
-    if len(comparable) < MIN_OBSERVATIONS:
-        return "unit_mismatch"
+    analyses = offer_analyses(item)
+    known = [a["unit_price"] for a in analyses if a["status"] == "ok"]
+    if len(known) < MIN_OBSERVATIONS:
+        return "pack_unknown" if any(a["status"] == "pack_unknown" for a in analyses) else "unit_mismatch"
     tender = _number(deviation.get("tender_price_with_vat") or deviation.get("tender_price"))
-    market = _number(deviation.get("median_market_price"))
+    market = statistics.median(known)
     if tender and market and max(tender / market, market / tender) > MAX_RATIO:
         return "ratio_exceeded"
     return None
@@ -192,6 +230,11 @@ def tender_metrics(run: dict, labeled: Dict[Tuple[str, str], str], expected: Opt
     usage = run.get("usage", [])
     metrics = {
         "items": len(items), "coverage_ge1": coverage(items, 1), "coverage_ge3": coverage(items, 3),
+        "comparable_ge1": comparable_coverage(items, 1), "comparable_ge3": comparable_coverage(items, 3),
+        "comparable_ge1_legacy": comparable_coverage(items, 1, True), "comparable_ge3_legacy": comparable_coverage(items, 3, True),
+        "pack_unknown_items": sum(1 for item in items if pack_unknown_item(item)),
+        "scored_items": sum(1 for d in ((run.get("risk") or {}).get("breakdown") or {}).get("price_deviations", [])
+                            if d.get("risk_level") in ("high", "medium", "low")),
         **{k: v for k, v in quality.items() if k != "unlabeled"},
         "unlabeled_accepted": len(quality["unlabeled"]),
         "alarm": assess_alarm(run.get("risk"), items),
@@ -231,6 +274,11 @@ def summarize(runs: List[dict], per_tender: Dict[str, dict], labeled: Dict[Tuple
     return {
         "tenders": len(runs), "items": len(all_items),
         "coverage_ge1": coverage(all_items, 1), "coverage_ge3": coverage(all_items, 3),
+        "comparable_ge1": comparable_coverage(all_items, 1), "comparable_ge3": comparable_coverage(all_items, 3),
+        "comparable_ge1_legacy": comparable_coverage(all_items, 1, True), "comparable_ge3_legacy": comparable_coverage(all_items, 3, True),
+        "pack_unknown_items": sum(m["pack_unknown_items"] for m in per_tender.values()),
+        "scored_items": sum(m["scored_items"] for m in per_tender.values()),
+        "scored_share": ratio(sum(m["scored_items"] for m in per_tender.values()), len(all_items)),
         **{k: v for k, v in quality.items() if k != "unlabeled"},
         "unlabeled_accepted": len(quality["unlabeled"]),
         "alarms": alarm_count, "unsupported_alarms": unsupported,

@@ -12,7 +12,22 @@
         <div v-if="pd.excluded_reason" class="risk-item__excluded" data-test="excluded-reason">
           Виключено з балу: {{ excludedTitle(pd.excluded_reason).toLowerCase() }}. Перевірте одиниці.
         </div>
+        <div v-if="pd.insufficient_reason === 'pack_unknown'" class="risk-item__excluded" data-test="pack-unknown">
+          Розмір упаковки не вказано: такі пропозиції не порівнюються і не дають тривоги.
+        </div>
         <div v-if="pd.reason" class="risk-item__desc" data-test="reason">{{ pd.reason }}</div>
+        <details v-if="pd.observations_detail && pd.observations_detail.length" class="risk-item__obs" data-test="observations">
+          <summary>Спостереження ({{ pd.observations_detail.length }})</summary>
+          <ul>
+            <li v-for="(o, i) in pd.observations_detail" :key="i" data-test="observation">
+              <a v-if="o.url" :href="o.url" target="_blank" rel="noopener" class="risk-item__obs-link">{{ o.title || o.url }}</a>
+              <span v-else>{{ o.title }}</span>
+              <span class="risk-item__obs-line num">
+                {{ o.store ? o.store + ': ' : '' }}ціна {{ money(o.raw_price) }} ₴, {{ observationText(o) }}<template v-if="o.status === 'ok'">, за одиницю {{ money(o.unit_price) }} ₴</template>
+              </span>
+            </li>
+          </ul>
+        </details>
         <div class="risk-item__stats num">
           <span v-if="pd.tender_price">Тендер: {{ money(pd.tender_price) }} ₴</span>
           <span v-if="pd.tender_price_with_vat && pd.tender_price_with_vat !== pd.tender_price">З ПДВ: {{ money(pd.tender_price_with_vat) }} ₴</span>
@@ -27,7 +42,7 @@
 <script setup>
 import AppIcon from '@/components/AppIcon.vue'
 import AppBadge from '@/components/AppBadge.vue'
-import { excludedTitle, itemLabel, itemVariant } from '@/utils/risk'
+import { excludedTitle, itemLabel, itemVariant, observationText } from '@/utils/risk'
 
 defineProps({
   items: { type: Array, default: () => [] },
@@ -128,6 +143,13 @@ const money = (value) =>
   background: var(--color-bg-subtle);
   border-color: var(--color-border);
 }
+
+.risk-item__obs { margin-top: 6px; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.risk-item__obs summary { cursor: pointer; padding: 10px 0; min-height: 44px; display: flex; align-items: center; }
+.risk-item__obs ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.risk-item__obs li { display: flex; flex-direction: column; gap: 2px; }
+.risk-item__obs-link { color: var(--color-primary); overflow-wrap: anywhere; display: inline-block; padding: 6px 0; min-height: 44px; }
+.risk-item__obs-line { overflow-wrap: anywhere; }
 
 .risk-item__excluded {
   margin-top: 4px;

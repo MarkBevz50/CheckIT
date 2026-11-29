@@ -14,7 +14,7 @@ import re
 import statistics
 from typing import Any, Dict, List, Optional
 
-from app.services.units import units_mismatch
+from app.services.units import analyze_offer
 
 logger = logging.getLogger(__name__)
 
@@ -34,31 +34,55 @@ def _estimate_market(
     max_ratio: float,
     max_cv: float,
 ) -> Dict[str, Any]:
-    """The market estimate of one item and whether it may be compared with the tender price (E1.16).
+    """The market estimate of one item and whether it may be compared with the tender price (E1.16, E2.5).
 
-    Status ``ok``: the estimate may be compared. ``insufficient``: fewer than ``min_observations`` usable prices.
-    ``incomparable`` with ``reason``: ``unit_mismatch`` (the offers are priced for another package; they are dropped,
-    and the item is excluded when that leaves too few), ``ratio_exceeded`` (tender/market ratio above ``max_ratio`` in
-    either direction: a unit mismatch, not a deviation), ``market_heterogeneous`` (coefficient of variation of the
-    prices above ``max_cv``). Without a tender price (``gross_price`` None) the ratio rule does not apply.
+    Every offer is first brought to the price per unit of the tender (``analyze_offer``): its package comes from the
+    structured data of the store, the unambiguous words "вагове", "на вагу", or one unambiguous package in the title.
+    The guards then work on these CONVERTED prices:
+
+    * ``ok`` offers (known package, converted price) form the estimate;
+    * ``pack_unknown`` offers (a measure unit in the tender, no confirmed package) are counted but never raise an
+      alarm: the estimate rests on the ``ok`` offers only, at least ``min_observations`` of them;
+    * ``mismatch`` offers (another dimension, a set of pieces) are dropped.
+
+    Status ``ok``: the estimate may be compared. ``insufficient``: fewer than ``min_observations`` usable prices (reason
+    ``pack_unknown`` when the missing ones have an unknown package). ``incomparable`` with ``reason``: ``unit_mismatch``
+    (the mismatches leave too few), ``ratio_exceeded`` (tender/market ratio above ``max_ratio`` in either direction on the
+    converted median: a unit artifact, not a deviation), ``market_heterogeneous`` (coefficient of variation of the
+    converted prices above ``max_cv``). Without a tender price (``gross_price`` None) the ratio rule does not apply.
+    Every offer is listed in ``details`` with its raw price, package, the source of the size, the factor and the
+    converted price.
     """
+    details: List[Dict[str, Any]] = []
     prices: List[float] = []
-    mismatched = 0
     for match in matches:
         price = _positive_float(match.get("price_on_sale") or match.get("price"))
         if price is None:
             continue
-        if units_mismatch(tender_item.get("unit_name"), match.get("title"), tender_item.get("name")):
-            mismatched += 1
-            continue
-        prices.append(price)
+        analysis = analyze_offer(tender_item.get("unit_name"), tender_item.get("name"), match, price, tender_item.get("unit_code"))
+        if analysis["status"] == "ok":
+            prices.append(analysis["unit_price"])
+        details.append({
+            "url": match.get("url"), "title": match.get("title"), "store": match.get("store_name") or match.get("store"),
+            "raw_price": price, "status": analysis["status"], "reason": analysis["reason"],
+            "pack": analysis["pack"], "pack_source": analysis["pack_source"],
+            "factor": round(analysis["factor"], 4) if analysis["factor"] is not None else None,
+            "unit_price": round(analysis["unit_price"], 4) if analysis["unit_price"] is not None else None,
+        })
+    mismatched = sum(1 for d in details if d["status"] == "mismatch")
+    unknown = sum(1 for d in details if d["status"] == "pack_unknown")
 
     median = statistics.median(prices) if prices else None
-    result: Dict[str, Any] = {"status": "ok", "reason": None, "median": median, "observations": len(prices),
-                              "mismatched": mismatched, "ratio": None, "cv": None}
-    if mismatched and len(prices) < min_observations <= len(prices) + mismatched:
-        return {**result, "status": "incomparable", "reason": "unit_mismatch"}
+    result: Dict[str, Any] = {
+        "status": "ok", "reason": None, "median": median, "observations": len(prices), "mismatched": mismatched,
+        "pack_unknown": unknown, "converted": sum(1 for d in details if d["status"] == "ok" and d["factor"] not in (None, 1.0)),
+        "ratio": None, "cv": None, "details": details,
+    }
     if len(prices) < min_observations:
+        if mismatched and len(prices) + mismatched >= min_observations:
+            return {**result, "status": "incomparable", "reason": "unit_mismatch"}
+        if unknown and len(prices) + unknown >= min_observations:
+            return {**result, "status": "insufficient", "reason": "pack_unknown"}
         return {**result, "status": "insufficient"}
 
     if gross_price:
@@ -208,6 +232,9 @@ def calculate_price_deviation(
             "median_market_price": round(median_price, 2) if median_price else None,
             "deviation_pct": deviation_pct,
             "observations": estimate["observations"],
+            "observations_detail": estimate["details"],
+            "converted_count": estimate["converted"],
+            "pack_unknown_count": estimate["pack_unknown"],
         }
 
         if estimate["status"] == "incomparable":
@@ -219,11 +246,22 @@ def calculate_price_deviation(
             continue
 
         if estimate["status"] == "insufficient":
+            if estimate["reason"] == "pack_unknown":
+                # the offers exist, but their package is not known: they count as coverage and never raise an alarm
+                results.append({
+                    **base, "risk_level": "insufficient_data", "insufficient_reason": "pack_unknown",
+                    "reason": (
+                        f"Недостатньо даних: розмір упаковки не вказано для {estimate['pack_unknown']} пропозицій; "
+                        f"з відомою упаковкою {estimate['observations']} із {min_observations} потрібних"
+                        + (f", відхилення {deviation_pct}% подано лише як довідку" if deviation_pct is not None else "")
+                    ),
+                })
+                continue
             results.append({
                 **base, "risk_level": "insufficient_data",
                 "reason": (
-                    f"Недостатньо даних: {estimate['observations']} із {min_observations} потрібних спостережень, "
-                    f"відхилення {deviation_pct}% подано лише як довідку{vat_text}"
+                    f"Недостатньо даних: {estimate['observations']} із {min_observations} потрібних спостережень"
+                    + (f", відхилення {deviation_pct}% подано лише як довідку{vat_text}" if deviation_pct is not None else "")
                 ),
             })
             continue
@@ -584,6 +622,8 @@ def summarize_price_risks(price_risks: List[Dict[str, Any]]) -> Dict[str, Any]:
         "items_below_market": sum(1 for r in price_risks or [] if r.get("below_market")),
         "items_excluded": excluded,
         "items_insufficient": sum(1 for level in levels if level == "insufficient_data"),
+        "items_pack_unknown": sum(1 for r in price_risks or [] if r.get("insufficient_reason") == "pack_unknown"),
+        "offers_converted": sum(r.get("converted_count") or 0 for r in price_risks or []),
         "items_without_price": sum(1 for level in levels if level in ("excluded", "unknown")),
     }
 

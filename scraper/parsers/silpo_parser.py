@@ -53,6 +53,9 @@ class SilpoParser:
                         price_on_sale=price_on_sale,
                         is_available=True,  # API only returns available products
                         title=item.get("title", ""),
+                        size_text=item.get("displayRatio"),
+                        sold_by_weight=item.get("weighted"),
+                        ratio=item.get("ratio"),
                     )
                     results.append(info)
                 except Exception as e:

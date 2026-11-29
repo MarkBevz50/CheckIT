@@ -72,6 +72,8 @@ class TenderItem(Base):
     name = Column(String(500), nullable=False)
     quantity = Column(Float, nullable=False)
     unit_name = Column(String(50), nullable=False)
+    # the Prozorro unit code (items[].unit.code: KGM, GRM, LTR, MTK, PCE, ...), None when the tender gave none (E1.17)
+    unit_code = Column(String(10), nullable=True)
     unit_price = Column(Float, nullable=True)
     # How unit_price was determined:
     #   'tender'          — taken from Prozorro items[].unit.value.amount or the tender document

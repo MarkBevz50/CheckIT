@@ -478,7 +478,7 @@ def cgroup(price=100.0, unit="кілограм", offers=(), quantity=1, source="
     return g
 
 
-def prices(*values, title="Борошно"):
+def prices(*values, title="Борошно 1 кг"):  # a known package: exactly one unit
     return [(v, title) for v in values]
 
 
@@ -501,8 +501,8 @@ def test_a_price_above_the_market_still_scores():
 
 
 def test_unit_mismatch_excludes_the_item_when_too_few_comparable_offers_remain():
-    # a roll of 20 m2 and a roll of 50 m2 are priced per roll, the tender per m2
-    offers = [(428.0, "Мембрана 20 кв.м"), (1149.0, "Мембрана 50 м2"), (990.0, "Мембрана 30 кв.м")]
+    # the offers are priced per metre of a roll (a length), the tender per m2: another dimension, no conversion
+    offers = [(428.0, "Мембрана 20 м"), (1149.0, "Мембрана 50 м"), (990.0, "Мембрана 30 м")]
     result = one(cgroup(price=24.5, unit="метр квадратний", offers=offers))
     assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "unit_mismatch"
     assert "перевірте одиниці" in result["reason"]
@@ -510,13 +510,13 @@ def test_unit_mismatch_excludes_the_item_when_too_few_comparable_offers_remain()
 
 
 def test_unit_mismatched_offers_are_dropped_and_the_rest_decide():
-    offers = prices(100.0, 100.0, 100.0) + [(350.0, "Борошно 350 г")]  # per kg tender: the 350 g pack is dropped
+    offers = prices(100.0, 100.0, 100.0) + [(350.0, "Борошно 10 шт")]  # per kg tender: a set of pieces is dropped
     result = one(cgroup(price=100.0, offers=offers))
     assert result["risk_level"] == "low" and result["observations"] == 3
 
 
 def test_too_few_offers_overall_is_insufficient_data_not_a_unit_mismatch():
-    result = one(cgroup(price=100.0, offers=[(100.0, "Борошно 350 г"), (110.0, "Борошно 350 г")]))
+    result = one(cgroup(price=100.0, offers=[(100.0, "Борошно 10 шт"), (110.0, "Борошно 10 шт")]))
     assert result["risk_level"] == "insufficient_data"
 
 
@@ -580,7 +580,7 @@ def test_the_aggregate_counts_coverage_after_the_exclusions_and_lists_them():
 def test_the_aggregate_excludes_a_unit_mismatch_and_a_huge_gap():
     ok = cgroup(price=100.0, quantity=1, offers=prices(100.0, 100.0, 100.0))
     gap = cgroup(price=1.0, quantity=1, offers=prices(100.0, 100.0, 100.0))
-    mismatch = cgroup(price=5.0, unit="метр квадратний", quantity=1, offers=[(400.0, "Мембрана 20 кв.м")] * 3)
+    mismatch = cgroup(price=5.0, unit="метр квадратний", quantity=1, offers=[(400.0, "Мембрана 20 м")] * 3)
     result = calculate_aggregate_risk([ok, gap, mismatch], None, min_coverage=0.0)
     assert result["items_excluded"] == {"ratio_exceeded": 1, "unit_mismatch": 1}
     assert result["items_with_estimate"] == 1
@@ -598,3 +598,88 @@ def test_the_ratio_rule_does_not_apply_to_the_market_only_budget():
     g = cgroup(price=None, source="unknown", quantity=10, offers=prices(100.0, 100.0, 100.0))
     result = calculate_aggregate_risk([g], 8000.0, tender_vat_included=True)
     assert result["path"] == "market_only" and result["risk_level"] == "high"
+
+
+# ---- E2.5: conversion of the package, pack_unknown, the guards on converted prices ----------------------------------
+
+def offers_of(*pairs):
+    return [(price, title) for price, title in pairs]
+
+
+def test_the_guards_work_on_the_converted_price_per_unit_not_on_the_raw_price():
+    # raw prices 35, 100, 50 for 350 g, 1 kg, 500 g: all 100 per kg after the conversion
+    offers = offers_of((35.0, "Сир 350 г"), (100.0, "Сир 1 кг"), (50.0, "Сир 500 г"))
+    result = one(cgroup(price=300.0, offers=offers))
+    # raw ratio would be 300 / 50 = 6 (above 5) and the raw CV about 52%; on 100 per kg: ratio 3, CV 0
+    assert result["risk_level"] == "high" and result["median_market_price"] == 100.0
+    assert result["observations"] == 3 and result["converted_count"] == 2
+
+
+def test_the_ratio_limit_still_catches_a_real_gap_after_the_conversion():
+    offers = offers_of((35.0, "Сир 350 г"), (100.0, "Сир 1 кг"), (50.0, "Сир 500 г"))
+    result = one(cgroup(price=700.0, offers=offers))  # 7 times the converted median of 100
+    assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "ratio_exceeded"
+
+
+def test_the_cv_is_computed_on_converted_prices():
+    # 350 g for 35 (= 100 per kg), 1 kg for 200, 500 g for 150 (= 300 per kg): CV 50% on converted prices
+    offers = offers_of((35.0, "Сир 350 г"), (200.0, "Сир 1 кг"), (150.0, "Сир 500 г"))
+    result = one(cgroup(price=210.0, offers=offers))
+    assert result["risk_level"] == "incomparable" and result["excluded_reason"] == "market_heterogeneous"
+
+
+def test_each_observation_is_listed_with_its_raw_price_pack_source_factor_and_converted_price():
+    offers = [(35.0, "Сир 350 г"), (100.0, "Сир 1 кг"), (50.0, "Сир 500 г"), (80.0, "Сир")]
+    g = cgroup(price=120.0, offers=offers)
+    for number, m in enumerate(g["matches"]):
+        m.update({"url": f"https://shop/{number}", "store_name": "Магазин"})
+    detail = {d["url"]: d for d in one(g)["observations_detail"]}
+    first = detail["https://shop/0"]
+    assert first["raw_price"] == 35.0 and first["pack"] == "350 г" and first["pack_source"] == "title"
+    assert first["factor"] == pytest.approx(1000 / 350, rel=1e-3) and first["unit_price"] == pytest.approx(100.0)
+    assert first["store"] == "Магазин" and first["status"] == "ok"
+    assert detail["https://shop/3"]["status"] == "pack_unknown" and detail["https://shop/3"]["unit_price"] is None
+    assert "розмір упаковки не вказано" in detail["https://shop/3"]["reason"]
+
+
+def test_offers_without_a_package_are_pack_unknown_and_never_raise_an_alarm():
+    # a measure unit in the tender (kg), offers say nothing about the package: counted, not compared
+    result = one(cgroup(price=500.0, offers=[(100.0, "Борошно"), (110.0, "Борошно пшеничне"), (120.0, "Борошно вищого сорту")]))
+    assert result["risk_level"] == "insufficient_data" and result["insufficient_reason"] == "pack_unknown"
+    assert result["pack_unknown_count"] == 3 and result["observations"] == 0
+    assert "розмір упаковки не вказано" in result["reason"]
+    assert calculate_overall_risk_score([result])["price_risk_score"] == 0
+
+
+def test_two_known_and_two_unknown_offers_are_still_not_enough_for_an_alarm():
+    offers = offers_of((100.0, "Борошно 1 кг"), (100.0, "Борошно 1 кг"), (500.0, "Борошно"), (500.0, "Борошно"))
+    result = one(cgroup(price=500.0, offers=offers))
+    assert result["risk_level"] == "insufficient_data" and result["insufficient_reason"] == "pack_unknown"
+    assert result["observations"] == 2 and result["pack_unknown_count"] == 2
+
+
+def test_three_known_offers_decide_and_unknown_ones_do_not_move_the_estimate():
+    offers = offers_of((100.0, "Борошно 1 кг"), (100.0, "Борошно 1 кг"), (100.0, "Борошно 1 кг"), (900.0, "Борошно"), (900.0, "Борошно"))
+    result = one(cgroup(price=160.0, offers=offers))
+    assert result["risk_level"] == "high" and result["median_market_price"] == 100.0
+    assert result["observations"] == 3 and result["pack_unknown_count"] == 2
+
+
+def test_a_piece_tender_does_not_need_a_declared_package():
+    result = one(cgroup(price=160.0, unit="штука", offers=offers_of((100.0, "Ручка"), (100.0, "Ручка"), (100.0, "Ручка"))))
+    assert result["risk_level"] == "high" and result.get("insufficient_reason") is None
+
+
+def test_the_unit_code_of_the_item_decides_the_unit():
+    g = cgroup(price=160.0, unit="щось незрозуміле", offers=offers_of((100.0, "Борошно 1 кг"),) * 3)
+    g["tender_item"]["unit_code"] = "KGM"
+    assert one(g)["risk_level"] == "high"
+
+
+def test_the_summary_counts_pack_unknown_items_and_converted_offers():
+    items = [
+        cgroup(price=160.0, offers=offers_of((35.0, "Сир 350 г"), (100.0, "Сир 1 кг"), (50.0, "Сир 500 г"))),  # scored, 2 converted
+        cgroup(price=500.0, offers=offers_of((100.0, "Борошно"), (110.0, "Борошно"), (120.0, "Борошно"))),  # pack unknown
+    ]
+    summary = calculate_overall_risk_score(calculate_price_deviation([], items))["price_summary"]
+    assert summary["items_pack_unknown"] == 1 and summary["offers_converted"] == 2 and summary["items_scored"] == 1

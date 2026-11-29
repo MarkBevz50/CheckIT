@@ -47,3 +47,13 @@ def test_replay_fails_loudly_for_an_unrecorded_request(monkeypatch):
     replay_requests(monkeypatch, load_json("stores/silpo_juice.json"))
     with pytest.raises(AssertionError, match="No recorded response"):
         RozetkaParser().find_n_products("щось інше", 1, raise_exception=True)
+
+
+def test_silpo_gives_the_structured_size_and_the_sold_by_weight_flag(monkeypatch):
+    """E2.5: the store's own fields come before the title: displayed size, unit of the price, sold-by-weight."""
+    recording = load_json("stores/silpo_juice.json")
+    replay_requests(monkeypatch, recording)
+    products = SilpoParser().find_n_products(recording["query"], recording["n"])
+    first = products[0].to_dict()
+    assert first["size_text"] and first["ratio"] == "шт" and first["sold_by_weight"] is False
+    assert "л" in first["size_text"]

@@ -331,10 +331,12 @@ async def get_contract_info(contract_id):
             name = item.get('description', ' ')
             quantity = item.get('quantity', ' ')
             unit_name = item.get('unit', {}).get('name', 'од.')
+            unit_code = item.get('unit', {}).get('code')
             unit_value = item.get('unit', {}).get('value') or {}
             unit_price = unit_value.get('amount', ' ')
             data = {
-                'id': item.get('id'), 'name': name, 'quantity': quantity, 'unit_name': unit_name, 'unit_price': unit_price,
+                'id': item.get('id'), 'name': name, 'quantity': quantity, 'unit_name': unit_name, 'unit_code': unit_code,
+                'unit_price': unit_price,
                 # the flag is kept with the price it belongs to (E1.8 compares prices in one VAT basis)
                 'vat_included': unit_value.get('valueAddedTaxIncluded', tender_vat) if unit_price != ' ' else None,
             }

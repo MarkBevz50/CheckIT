@@ -197,7 +197,8 @@ class Capture:
             result = await real_validate(**kwargs)
             capture.validations.append({
                 "tender": capture.tender, "name": kwargs["tender_name"],
-                "candidates": [{k: m.get(k) for k in ("store", "store_name", "url", "title", "price", "price_on_sale")}
+                "candidates": [{k: m.get(k) for k in ("store", "store_name", "url", "title", "price", "price_on_sale",
+                                                    "size_text", "sold_by_weight", "ratio")}
                                for m in kwargs["store_items"]],
                 "relevant_urls": [m.get("url") for m in result if m.get("is_relevant", True)],
             })

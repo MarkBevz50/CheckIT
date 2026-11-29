@@ -54,15 +54,24 @@ def main(argv=None):
     with capture:
         runs = runner.run_control(capture, selected, log=lambda *a, **k: None)
 
+    offers = collections.Counter()
     for run in runs:
         risk = run["risk"] or {}
         breakdown = risk.get("breakdown") or {}
         aggregate = breakdown.get("aggregate_risk") or {}
         alarm = metrics.assess_alarm(risk, run["items"]) if risk else {}
+        for d in breakdown.get("price_deviations", []):
+            for o in d.get("observations_detail") or []:
+                offers[(o["status"], o["pack_source"] or "-", "converted" if o["factor"] not in (None, 1.0) else "as-is")] += 1
         print(f"{run['id']}: {risk.get('risk_level')} {risk.get('risk_score')} | aggregate {aggregate.get('path')} "
               f"{aggregate.get('risk_level')} dev {aggregate.get('deviation_pct')} coverage {aggregate.get('coverage_pct')} "
               f"excluded {aggregate.get('items_excluded')} | items {level_counts(breakdown.get('price_deviations', []))} | "
               f"alarm {alarm.get('class')} {alarm.get('why_unsupported')}")
+    if offers:
+        print("offers by (status, source of the size, conversion):", dict(sorted(offers.items())))
+    items = [item for run in runs for item in run["items"]]
+    codes = collections.Counter((item.get("unit_code") or "none", item.get("unit_name")) for item in items)
+    print("unit codes of the items:", dict(sorted(codes.items(), key=lambda kv: -kv[1])))
     return 0
 
 

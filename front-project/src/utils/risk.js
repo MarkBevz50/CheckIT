@@ -50,7 +50,10 @@ export function coverageParts(summary) {
   for (const [reason, count] of Object.entries(summary.items_excluded || {})) {
     parts.push({ key: reason, text: `${excludedTitle(reason).toLowerCase()}: ${count}` })
   }
-  if (summary.items_insufficient) parts.push({ key: 'insufficient', text: `недостатньо спостережень: ${summary.items_insufficient}` })
+  const packUnknown = summary.items_pack_unknown || 0
+  if (packUnknown) parts.push({ key: 'pack_unknown', text: `розмір упаковки не вказано: ${packUnknown}` })
+  const fewObservations = (summary.items_insufficient || 0) - packUnknown
+  if (fewObservations > 0) parts.push({ key: 'insufficient', text: `недостатньо спостережень: ${fewObservations}` })
   if (summary.items_without_price) parts.push({ key: 'no_price', text: `без ціни: ${summary.items_without_price}` })
   return parts
 }
@@ -69,4 +72,18 @@ export function scoreBasis(risk) {
     single: scored === 1,
     singleText: 'оцінка за однією позицією',
   }
+}
+
+// where the size of an offer's package comes from (the API's pack_source)
+const PACK_SOURCES = { field: 'поле магазину', title: 'назва', title_word: 'слово «вагове» в назві' }
+export const packSourceLabel = (source) => PACK_SOURCES[source] || ''
+
+// one line about an observation: the package it is priced for and what was done with the price
+export function observationText(o) {
+  if (o.status === 'ok') {
+    const source = packSourceLabel(o.pack_source)
+    const converted = o.factor != null && o.factor !== 1
+    return `упаковка ${o.pack}${source ? ` (${source})` : ''}${converted ? `, коефіцієнт ×${String(o.factor).replace('.', ',')}` : ''}`
+  }
+  return o.status === 'pack_unknown' ? 'розмір упаковки не вказано' : `не порівнюється: ${o.reason || 'інша упаковка'}`
 }

@@ -6,8 +6,11 @@ reach the risk score: a tender price per square metre against a roll of 20 squar
 350 g pack.
 """
 
+import logging
 import re
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 _NUMBER = r"(\d+(?:[.,]\d+)?)"
 
@@ -29,8 +32,29 @@ def _to_float(text: str) -> float:
     return float(text.replace(",", "."))
 
 
-def tender_unit(unit_name: Optional[str]) -> Optional[Tuple[str, float]]:
-    """(dimension, amount of the base unit in one tender unit) or None when the unit is not a plain measure."""
+# Prozorro unit codes (UN/ECE Recommendation 20) of the plain measures; any other code (a package, a set, a pair, a box, a
+# roll) falls back to the name and is logged once, so that the table can grow from real data (E1.17)
+UNIT_CODES = {
+    "KGM": ("mass", 1000.0), "GRM": ("mass", 1.0), "TNE": ("mass", 1_000_000.0),
+    "LTR": ("volume", 1000.0), "MLT": ("volume", 1.0),
+    "MTK": ("area", 1.0), "MTR": ("length", 1.0),
+    "PCE": ("piece", 1.0), "H87": ("piece", 1.0),
+}
+_unknown_codes_logged = set()
+
+
+def tender_unit(unit_name: Optional[str], unit_code: Optional[str] = None) -> Optional[Tuple[str, float]]:
+    """(dimension, amount of the base unit in one tender unit) or None when the unit is not a plain measure.
+
+    The Prozorro unit code decides first (it does not depend on how the name is written); a code outside the table
+    falls back to the name.
+    """
+    code = (unit_code or "").strip().upper()
+    if code in UNIT_CODES:
+        return UNIT_CODES[code]
+    if code and code not in _unknown_codes_logged:
+        _unknown_codes_logged.add(code)
+        logger.warning(f"Unit code {code!r} is not in the table, the unit name {unit_name!r} is used instead")
     name = (unit_name or "").lower().strip()
     if not name:
         return None
@@ -119,3 +143,122 @@ def units_mismatch(unit_name: Optional[str], title: Optional[str], item_name: Op
     if counts:
         return f"ціна за набір із {counts[0]:g} шт"
     return None
+
+
+# ---- E2.5: the price of an offer per unit of the tender ------------------------------------------------------------
+
+_RANGE = re.compile(_NUMBER + r"\s*[-\u2013\u2014]\s*" + _NUMBER + r"\s*(?:кг|г|гр|л|мл|kg|g|l|ml|м)\b", re.I)
+_MULTIPACK = [
+    re.compile(_NUMBER + r"\s*(?:кг|кілограм\w*|kg|г|гр|грам\w*|g|л|літр\w*|l|мл|ml)\s*[xх\u00d7*]\s*(\d+)\b", re.I),
+    re.compile(r"\b(\d+)\s*[xх\u00d7*]\s*" + _NUMBER + r"\s*(?:кг|кілограм\w*|kg|г|гр|грам\w*|g|л|літр\w*|l|мл|ml)", re.I),
+]
+_WEIGHED_WORDS = re.compile(r"\bваго(?:ве|вий|ва|ві)\b|на\s+вагу|\bваг\.", re.I)
+_SIZE_TOLERANCE = 0.01
+
+
+def _distinct(amounts: List[float]) -> List[float]:
+    out: List[float] = []
+    for amount in sorted(amounts):
+        if not out or abs(amount - out[-1]) > _SIZE_TOLERANCE * out[-1]:
+            out.append(amount)
+    return out
+
+
+def _fmt_pack(dimension: str, amount: float) -> str:
+    if dimension == "mass":
+        text = f"{amount / 1000:g} кг" if amount >= 1000 else f"{amount:g} г"
+    elif dimension == "volume":
+        text = f"{amount / 1000:g} л" if amount >= 1000 else f"{amount:g} мл"
+    elif dimension == "area":
+        text = f"{amount:g} м²"
+    elif dimension == "length":
+        text = f"{amount:g} м"
+    else:
+        text = f"{amount:g} шт"
+    return text.replace(".", ",")  # decimal comma, as the interface shows numbers
+
+
+def _result(status: str, **fields: Any) -> Dict[str, Any]:
+    base = {"status": status, "reason": None, "pack": None, "pack_source": None, "factor": None, "unit_price": None}
+    base.update(fields)
+    return base
+
+
+def analyze_offer(
+    unit_name: Optional[str],
+    item_name: Optional[str],
+    offer: Dict[str, Any],
+    price: float,
+    unit_code: Optional[str] = None,
+) -> Dict[str, Any]:
+    """The price of one store offer per unit of the tender, and how sure we are about the package (E2.5).
+
+    ``status``:
+    * ``ok``: the package is known, ``unit_price`` is the price per tender unit (``factor`` = how much the price was
+      multiplied, 1 when the package is exactly one unit);
+    * ``pack_unknown``: the tender unit is a measure (kg, g, l, ml, m2, m) and the offer does not say what package its
+      price is for (nothing declared, several sizes, only a range of weight), or the unit is not a measure: it is
+      not compared and cannot raise an alarm;
+    * ``mismatch``: the offer is priced for something else (another dimension, a set of pieces) and cannot be converted.
+
+    Where the size comes from (``pack_source``): ``field`` (structured data of the store: Silpo gives the ratio, the
+    displayed size and a flag of sold-by-weight), ``title_word`` (the unambiguous words "вагове" or "на вагу": the
+    price is per kilogram), ``title`` (one unambiguous package in the title, also "900 г х 10 шт"). A range of weight in
+    the title ("0,7-1,5 кг") is NOT enough: without a field or a word it stays ``pack_unknown``.
+    """
+    title = offer.get("title") or ""
+    unit = tender_unit(unit_name, unit_code)
+
+    if unit is None:  # a package, a set, a pair, a roll: no price conversion, only the size in the item name is compared
+        mismatch = _size_mismatch(item_name, title)
+        if mismatch:
+            return _result("mismatch", reason=mismatch)
+        return _result("ok", pack="як у тендері", factor=1.0, unit_price=price)
+
+    dimension, base = unit
+    packs = offer_packs(title)
+    counts = [amount for kind, amount in packs if kind == "piece" and amount > 1]
+
+    if dimension == "piece":
+        if counts:  # a set of N pieces: the price per piece
+            return _result("ok", pack=f"набір {counts[0]:g} шт", pack_source="title", factor=1 / counts[0], unit_price=price / counts[0])
+        mismatch = _size_mismatch(item_name, title)
+        if mismatch:
+            return _result("mismatch", reason=mismatch)
+        return _result("ok", pack="штука", factor=1.0, unit_price=price)
+
+    # the tender unit is a measure: the package of the offer decides
+    weighed_field = offer.get("sold_by_weight") is True or str(offer.get("ratio") or "").strip().lower() in ("кг", "kg")
+    size_text = offer.get("size_text")
+    field_packs = [amount for kind, amount in offer_packs(size_text) if kind == dimension] if size_text else []
+
+    if weighed_field and dimension == "mass":  # structured data: the price is per kilogram
+        return _result("ok", pack="1 кг (ваговий)", pack_source="field", factor=base / 1000.0, unit_price=price * base / 1000.0)
+    if len(_distinct(field_packs)) == 1:
+        amount = _distinct(field_packs)[0]
+        return _result("ok", pack=_fmt_pack(dimension, amount), pack_source="field", factor=base / amount, unit_price=price * base / amount)
+
+    if dimension == "mass" and _WEIGHED_WORDS.search(title):  # an unambiguous word: the price is per kilogram
+        return _result("ok", pack="1 кг (ваговий)", pack_source="title_word", factor=base / 1000.0, unit_price=price * base / 1000.0)
+
+    same = _distinct([amount for kind, amount in packs if kind == dimension])
+    if len(same) == 1:
+        if _RANGE.search(title):
+            return _result("pack_unknown", reason="у назві лише діапазон ваги без підтвердження")
+        amount = same[0]
+        for pattern in _MULTIPACK:
+            found = pattern.search(title)
+            if found:
+                numbers = [float(x.replace(",", ".")) for x in found.groups()]
+                amount = amount * (numbers[-1] if pattern is _MULTIPACK[0] else numbers[0])
+                break
+        return _result("ok", pack=_fmt_pack(dimension, amount), pack_source="title", factor=base / amount, unit_price=price * base / amount)
+    if len(same) > 1:
+        return _result("pack_unknown", reason="у назві кілька різних розмірів")
+
+    other = [kind for kind, _ in packs if kind in _MEASURES and kind != dimension]
+    if other:
+        return _result("mismatch", reason="вимір упаковки інший, ніж одиниця тендера")
+    if counts:
+        return _result("mismatch", reason=f"ціна за набір із {counts[0]:g} шт")
+    return _result("pack_unknown", reason="розмір упаковки не вказано")
