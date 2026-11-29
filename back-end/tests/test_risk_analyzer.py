@@ -17,6 +17,11 @@ def group(name="Сир", price=100.0, source="tender", quantity=1, market=()):
 
 
 def assess(g):
+    # the older tests use one market price: the minimum is lowered to 1 here, E1.13 tests below use the default
+    return calculate_price_deviation([], [g], min_observations=1)[0]
+
+
+def assess_default(g):
     return calculate_price_deviation([], [g])[0]
 
 
@@ -85,7 +90,7 @@ def test_zero_median_is_unknown():
 
 
 def test_each_group_gets_its_own_result():
-    results = calculate_price_deviation([], [group("a", 100, market=[100]), group("b", 200, market=[100])])
+    results = calculate_price_deviation([], [group("a", 100, market=[100]), group("b", 200, market=[100])], min_observations=1)
     assert [r["item_name"] for r in results] == ["a", "b"]
     assert [r["risk_level"] for r in results] == ["low", "high"]
 
@@ -341,3 +346,39 @@ def test_a_contract_price_counts_as_a_tender_price_in_the_aggregate():
     result = calculate_aggregate_risk([group(price=200.0, source="contract", quantity=5, market=[100.0])], None)
     assert result["path"] == "tender_prices"
     assert result["risk_level"] == "high"
+
+
+# ---- E1.13: minimum observations per item -----------------------------------
+
+def test_two_observations_give_no_points_but_a_reference_deviation():
+    result = assess_default(group(price=200.0, market=[100.0, 100.0]))
+    assert result["risk_level"] == "insufficient_data"
+    assert result["deviation_pct"] == 100.0  # shown as a reference
+    assert result["observations"] == 2
+    assert "2 із 3" in result["reason"]
+    assert calculate_overall_risk_score([result])["price_risk_score"] == 0
+
+
+def test_three_observations_score():
+    result = assess_default(group(price=200.0, market=[100.0, 100.0, 100.0]))
+    assert result["risk_level"] == "high"
+    assert result["observations"] == 3
+    assert calculate_overall_risk_score([result])["price_risk_score"] == 50
+
+
+def test_the_minimum_is_configurable():
+    g = group(price=200.0, market=[100.0, 100.0])
+    assert calculate_price_deviation([], [g], min_observations=2)[0]["risk_level"] == "high"
+    assert calculate_price_deviation([], [g], min_observations=5)[0]["risk_level"] == "insufficient_data"
+
+
+def test_the_eval_report_uses_the_same_minimum_as_the_settings():
+    import sys
+    from pathlib import Path
+
+    from app.core.config import Settings
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "eval"))
+    from quality import metrics
+
+    assert metrics.MIN_OBSERVATIONS == Settings.model_fields["price_min_observations"].default

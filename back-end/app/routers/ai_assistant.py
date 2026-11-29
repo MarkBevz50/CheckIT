@@ -198,7 +198,9 @@ async def analyze_risks(
             stores=store_list,
             n=3,
         )
-        price_risks = calculate_price_deviation(items_for_search, matched_items)
+        price_risks = calculate_price_deviation(
+            items_for_search, matched_items, min_observations=settings.price_min_observations
+        )
     except Exception as e:
         logger.error(f"Price comparison failed for tender #{tender_id}: {e}")
         price_risks = []
