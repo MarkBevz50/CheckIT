@@ -279,6 +279,13 @@ async def import_from_prozorro(
                 return default
         return default
 
+    def _flag(value):
+        return value if isinstance(value, bool) else None
+
+    def _own_vat_basis(flag):
+        """Basis of a price that comes with the tender (not with a contract): without VAT it is estimated by the rate."""
+        return ("included" if flag is True else "rate_estimate" if flag is False else "unknown"), None
+
     def _price_from_raw(raw):
         """Return (unit_price, source) tuple from a raw tender-item dict.
 
@@ -312,6 +319,7 @@ async def import_from_prozorro(
         status="active",
         customer_name=_fit(contract.get("procuringEntity", {}).get("name"), 300),
         total_amount=total_amount,
+        vat_included=_flag(contract.get("value", {}).get("valueAddedTaxIncluded")),
         user_id=user_id,
     )
 
@@ -336,15 +344,17 @@ async def import_from_prozorro(
         own_price, own_source = _price_from_raw(raw)
         derived = bool(raw.get("price_derived"))
         vat_included = raw.get("vat_included")
+        vat_basis, vat_factor = _own_vat_basis(_flag(vat_included))
         if own_source and not derived:
             price, source = own_price, "tender"
         elif raw.get("id") in contract_prices:
-            price, vat_included = contract_prices[raw["id"]]
-            source = "contract"
+            found = contract_prices[raw["id"]]
+            price, vat_included, source = found["price"], found["vat_included"], "contract"
+            vat_basis, vat_factor = found["vat_basis"], found["vat_factor"]
         elif own_source:
             price, source = own_price, "tender"
         else:
-            price, source, vat_included = None, "unknown", None
+            price, source, vat_included, vat_basis, vat_factor = None, "unknown", None, None, None
 
         fallback_stats[source] += 1
 
@@ -354,7 +364,9 @@ async def import_from_prozorro(
             unit_name=_fit(raw.get("unit_name") or "од.", 50),
             unit_price=price,
             price_source=source,
-            price_vat_included=vat_included if isinstance(vat_included, bool) else None,
+            price_vat_included=_flag(vat_included),
+            price_vat_basis=vat_basis,
+            price_vat_factor=vat_factor,
         )
 
         # Set type-specific fields based on classification

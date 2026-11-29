@@ -133,6 +133,8 @@ class TenderItemResponse(BaseModel):
     unit_price: Optional[float] = None
     price_source: str = "tender"
     price_vat_included: Optional[bool] = None
+    price_vat_basis: Optional[str] = None
+    price_vat_factor: Optional[float] = None
     # Product
     dk_code: Optional[str] = None
     brand: Optional[str] = None
@@ -178,6 +180,7 @@ class TenderResponse(BaseModel):
     customer_name: Optional[str] = None
     region: Optional[str] = None
     total_amount: Optional[float] = None
+    vat_included: Optional[bool] = None
     warranty_required: bool = False
     requires_license: bool = False
     project_documentation: Optional[str] = None

@@ -187,6 +187,9 @@ async def analyze_risks(
             "unit_name": item.unit_name,
             "unit_price": item.unit_price,
             "price_source": item.price_source,
+            "price_vat_included": item.price_vat_included,
+            "price_vat_basis": item.price_vat_basis,
+            "price_vat_factor": item.price_vat_factor,
         }
         for item in tender.items
     ]
@@ -199,7 +202,8 @@ async def analyze_risks(
             n=3,
         )
         price_risks = calculate_price_deviation(
-            items_for_search, matched_items, min_observations=settings.price_min_observations
+            items_for_search, matched_items,
+            min_observations=settings.price_min_observations, vat_rate=settings.vat_rate,
         )
     except Exception as e:
         logger.error(f"Price comparison failed for tender #{tender_id}: {e}")
@@ -208,7 +212,10 @@ async def analyze_risks(
 
     # 1b. Aggregate budget vs market — useful when per-item prices are missing
     tender_total = tender.total_amount or tender.expected_cost
-    aggregate_risk = calculate_aggregate_risk(matched_items, tender_total, settings.aggregate_min_coverage)
+    aggregate_risk = calculate_aggregate_risk(
+        matched_items, tender_total, settings.aggregate_min_coverage,
+        vat_rate=settings.vat_rate, tender_vat_included=tender.vat_included,
+    )
 
     # 2. Discriminatory requirements analysis
     discrim_analysis = None

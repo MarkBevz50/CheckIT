@@ -259,10 +259,37 @@ def convert_doc_to_pdf(doc_content: bytes) -> bytes:
 
 
 CONTRACT_STATUSES_WITH_PRICES = ("active", "pending")
+# The highest VAT rate in Ukraine is 20 %; a contract factor above this (with a small allowance for rounding) is a data error
+MAX_VAT_FACTOR = 1.21
+
+
+def contract_vat_basis(item_vat_included, contract_value: dict):
+    """How to bring a contract item price to the price the state actually pays (E1.8). Returns (basis, factor).
+
+    * the price already includes VAT ........................ ("included", None)
+    * the price is without VAT and the contract value has ``amountNet``:
+        amount > amountNet: the supplier charges VAT; factor = amount / amountNet, taken from the contract
+        amount == amountNet: the supplier is not a VAT payer, nothing is added ... ("no_vat_payer", 1.0)
+    * the price is without VAT and ``amountNet`` is missing, or the amounts are inconsistent (amount < amountNet,
+      amount / amountNet > 1.21): a data error ........... ("unknown", None)
+    """
+    if item_vat_included is True:
+        return "included", None
+    if item_vat_included is None:
+        return "unknown", None
+    contract_value = contract_value or {}
+    amount, net = contract_value.get("amount"), contract_value.get("amountNet")
+    if not isinstance(amount, (int, float)) or not isinstance(net, (int, float)) or amount <= 0 or net <= 0:
+        return "unknown", None
+    if amount < net - 0.005 or amount / net > MAX_VAT_FACTOR:
+        return "unknown", None  # a data error (a net amount above the gross one, or more than the highest VAT rate): never multiply
+    if amount - net > 0.005:
+        return "contract_factor", amount / net
+    return "no_vat_payer", 1.0
 
 
 def get_contract_item_prices(tender: dict) -> dict:
-    """Unit prices of the tender's items from its contracts: {item id: (unit price, valueAddedTaxIncluded)}.
+    """Unit prices of the tender's items from its contracts: {item id: {price, vat_included, vat_basis, vat_factor}}.
 
     The tender of a catalogue procedure (priceQuotation) has no unit price, the contract has it in
     items[].unit.value; contract items keep the id of the tender items. Cancelled and terminated contracts are
@@ -275,15 +302,19 @@ def get_contract_item_prices(tender: dict) -> dict:
         try:
             response = requests.get(f"{BASE_URL}/contracts/{entry['id']}")
             response.raise_for_status()
-            contract_items = (response.json().get("data") or {}).get("items") or []
+            data = response.json().get("data") or {}
         except Exception as err:
             logger.warning(f"Contract {entry.get('id')} could not be read, its prices are skipped: {err}")
             continue
-        for item in contract_items:
+        for item in data.get("items") or []:
             value = (item.get("unit") or {}).get("value") or {}
             amount = value.get("amount")
             if item.get("id") and isinstance(amount, (int, float)) and amount > 0:
-                prices[item["id"]] = (float(amount), value.get("valueAddedTaxIncluded"))
+                vat_included = value.get("valueAddedTaxIncluded")
+                basis, factor = contract_vat_basis(vat_included, data.get("value"))
+                prices[item["id"]] = {
+                    "price": float(amount), "vat_included": vat_included, "vat_basis": basis, "vat_factor": factor,
+                }
     return prices
 
 
