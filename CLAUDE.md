@@ -50,7 +50,7 @@ back-end/
     core/config.py           Settings (єдине місце читання змінних середовища)
     database.py              єдиний async engine, SessionLocal, Base, get_db
     db_test.py               перевірка підключення до БД на старті
-    models/                  model.py (User), tender.py (Tender, TenderItem, PriceHistory)
+    models/                  model.py (User), tender.py (Tender, TenderItem, PriceHistory, TenderId → таблиця tender_ids: UA-ID → hex-ID)
     schemas/                 Pydantic-схеми
     routers/
       authorization.py       /auth/register, /auth/login (префікс /auth задано лише в роутері), JWT, get_current_user
@@ -65,8 +65,13 @@ back-end/
       risk_analyzer.py       відхилення ціни, вимоги документації, агрегований ризик
       tender_classifier.py   тип тендера: product/service/work/mixed (regex + LLM)
       cache.py               Redis-кеш (без REDIS_URL вимкнений)
+      ua_index.py            resolve_ua_id: hex-ID як є → таблиця tender_ids → Clarity лише за UA_ID_EXTERNAL_LOOKUP (E1.7a)
+      units.py               одиниці без LLM: tender_unit (спершу unit.code Prozorro, E1.17), розбіжність упаковки (E1.16), analyze_offer: ціна пропозиції за одиницю тендера (E2.5)
     prozorro_functionality/  prozorro.py: Prozorro API, завантаження документів, OCR (ocrmypdf/tesseract), .doc→PDF (LibreOffice)
-  alembic/                   міграції Alembic (versions/0001_baseline.py: users, tenders, tender_items, price_history)
+  alembic/                   міграції Alembic (versions/): 0001_baseline (users, tenders, tender_items, price_history),
+                             0002 унікальність (user_id, prozorro_id) (E0.14), 0003 price_vat_included (E1.11),
+                             0004 база ПДВ: vat_included, price_vat_basis, price_vat_factor (E1.8), 0005 tender_ids (E1.7a),
+                             0006 tender_items.unit_code (E1.17)
   Dockerfile                 збирається з КОРЕНЯ репо (context: .), бо копіює і scraper/
 scraper/parsers/             RozetkaParser, SilpoParser, EpicentrParser (sync, requests), ProductInfo
 scraper/tests/               unittest-тести парсерів (ходять у живу мережу)
@@ -77,6 +82,8 @@ Caddyfile                    автоматичний HTTPS для $DOMAIN (ви
 .env.staging.example         перелік змінних сервера без значень (реальний .env.staging лише на сервері, у .gitignore)
 scripts/                     check_env_staging.py (перевірка .env.staging), check_sources.py (доступність магазинів з сервера)
 docs/RUNBOOK.md              підготовка Ubuntu, перший деплой, оновлення, логи, зупинка, бекап
+docs/METHODOLOGY.md          як рахується ринкова ціна і ризик проти методики наказу №275 (основа сторінки «Як ми рахуємо», /method)
+docs/sources/                першоджерела (nakaz_275.txt: текст наказу №275 з шапкою джерела)
 ruff.toml                    конфіг лінтера (E0.5b)
 .github/workflows/ci.yml     CI: backend, frontend, gitleaks, docker-build
 .gitleaksignore              відбитки історичних знахідок gitleaks (без значень секретів)
