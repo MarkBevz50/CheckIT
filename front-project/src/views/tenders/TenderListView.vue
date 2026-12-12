@@ -4,7 +4,7 @@
       <!-- Page header -->
       <div class="page-header">
         <div>
-          <h1 class="page-header__title">Мої тендери</h1>
+          <h1 class="page-header__title">Мої перевірки</h1>
           <p class="page-header__subtitle num">
             {{ store.tenders.length }} закупівель
             <span v-if="store.tenders.length" class="page-header__sep">·</span>
@@ -12,13 +12,9 @@
           </p>
         </div>
         <div class="page-header__actions">
-          <AppButton variant="secondary">
-            <template #icon-left><AppIcon name="download" :size="14" /></template>
-            Експорт
-          </AppButton>
-          <AppButton @click="showImportModal = true">
+          <AppButton @click="$router.push('/')">
             <template #icon-left><AppIcon name="plus" :size="14" /></template>
-            Імпорт з Prozorro
+            Перевірити тендер
           </AppButton>
         </div>
       </div>
@@ -51,16 +47,13 @@
       <EmptyState
         v-else-if="store.tenders.length === 0"
         icon-name="package"
-        title="Тендерів поки немає"
-        description="Імпортуйте першу закупівлю з Prozorro або завантажте Excel-файл."
+        title="Перевірок поки немає"
+        description="Введіть номер закупівлі з Prozorro на головній сторінці, і вона з'явиться тут."
       >
-        <AppButton @click="showImportModal = true">
+        <AppButton @click="$router.push('/')">
           <template #icon-left><AppIcon name="plus" :size="14" /></template>
-          Імпорт з Prozorro
+          Перевірити тендер
         </AppButton>
-        <router-link to="/excel-page" class="empty-link">
-          Завантажити Excel
-        </router-link>
       </EmptyState>
 
       <div v-else :class="['tenders-grid', `tenders-grid--${view}`]">
@@ -99,18 +92,12 @@
         </div>
       </div>
 
-      <TenderImportModal
-        v-if="showImportModal"
-        v-model="showImportModal"
-        @imported="onImported"
-      />
     </div>
   </div>
 </template>
 
 <script>
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import { useTendersStore } from '@/stores/tenders'
 import AppButton from '@/components/AppButton.vue'
 import AppLoader from '@/components/AppLoader.vue'
@@ -118,15 +105,12 @@ import AppIcon from '@/components/AppIcon.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TenderCard from '@/components/tenders/TenderCard.vue'
 import TenderFilters from '@/components/tenders/TenderFilters.vue'
-import TenderImportModal from '@/components/tenders/TenderImportModal.vue'
 
 export default {
   name: 'TenderListView',
-  components: { AppButton, AppLoader, AppIcon, EmptyState, TenderCard, TenderFilters, TenderImportModal },
+  components: { AppButton, AppLoader, AppIcon, EmptyState, TenderCard, TenderFilters },
   setup() {
     const store = useTendersStore()
-    const router = useRouter()
-    const showImportModal = ref(false)
     const view = ref('grid')
     const updatedLabel = ref('щойно')
 
@@ -139,14 +123,10 @@ export default {
       store.fetchTenders()
     }
 
-    const onImported = (tender) => {
-      router.push(`/tenders/${tender.id}`)
-    }
-
     const nextPage = () => { store.nextPage(); store.fetchTenders() }
     const prevPage = () => { store.prevPage(); store.fetchTenders() }
 
-    return { store, showImportModal, view, updatedLabel, onFilterChange, onImported, nextPage, prevPage }
+    return { store, view, updatedLabel, onFilterChange, nextPage, prevPage }
   },
 }
 </script>
@@ -214,8 +194,8 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: var(--touch-target);
+  height: var(--touch-target);
   border: none;
   background: transparent;
   color: var(--color-text-secondary);

@@ -6,3 +6,7 @@
   flex-direction: column;
   min-height: 100vh;
 }
+
+/* touch targets (E1.20): fields and the logo link are at least as tall as a thumb */
+.app-input { min-height: var(--touch-target); }
+.app-header__logo { min-height: var(--touch-target); display: inline-flex; align-items: center; }

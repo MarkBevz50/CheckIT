@@ -128,6 +128,7 @@ async def create_tender(
 async def list_tenders(
     tender_type: Optional[TenderType] = None,
     status: Optional[str] = None,
+    prozorro_id: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
@@ -141,6 +142,8 @@ async def list_tenders(
         q = q.where(Tender.tender_type == tender_type.value)
     if status:
         q = q.where(Tender.status == status)
+    if prozorro_id:
+        q = q.where(Tender.prozorro_id == prozorro_id)  # the user's own tender imported under this number (E1.20)
 
     q = q.order_by(Tender.created_at.desc())
     q = q.offset((page - 1) * limit).limit(limit)

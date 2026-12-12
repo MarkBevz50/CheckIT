@@ -2,8 +2,8 @@
   <div class="tender-detail">
     <div class="tender-detail__inner" v-if="tender">
       <!-- Breadcrumb -->
-      <button class="breadcrumb" type="button" @click="$router.push('/tenders')">
-        <AppIcon name="arrow-left" :size="14" /> До списку
+      <button class="breadcrumb" type="button" @click="$router.push('/checks')">
+        <AppIcon name="arrow-left" :size="14" /> Мої перевірки
       </button>
 
       <!-- Header row -->
@@ -27,22 +27,9 @@
           </div>
         </div>
         <div class="detail-header__actions">
-          <AppButton
-            v-if="tender.tender_type !== 'service'"
-            variant="secondary"
-            :disabled="analyzing"
-            @click="showAnalysis = true"
-          >
+          <AppButton :disabled="analysisBusy" :loading="analysisBusy" data-test="analyze" @click="showAnalysis = true">
             <template #icon-left><AppIcon name="bar" :size="14" /></template>
-            {{ analyzing ? 'Аналізуємо…' : 'Аналіз цін' }}
-          </AppButton>
-          <AppButton
-            variant="secondary"
-            :disabled="analyzingRisks"
-            @click="runRiskAnalysis"
-          >
-            <template #icon-left><AppIcon name="shield" :size="14" /></template>
-            {{ analyzingRisks ? 'Перевіряємо…' : 'Аналіз ризиків' }}
+            {{ analysisBusy ? 'Аналізуємо…' : 'Аналізувати' }}
           </AppButton>
           <AppButton variant="danger" size="sm" @click="handleDelete">
             <template #icon-left><AppIcon name="trash" :size="14" /></template>
@@ -50,6 +37,10 @@
           </AppButton>
         </div>
       </div>
+
+      <p v-if="analysisBusy" class="analysis-status" role="status" data-test="analysis-status">
+        <AppLoader :overlay="false" /> Аналіз триває до ~2 хв (крок {{ analysisStep }} з {{ analysisSteps }}: {{ analysisStep === 1 && tender.tender_type !== 'service' ? 'ціни' : 'ризики' }}). Не закривайте сторінку.
+      </p>
 
       <p v-if="tender.description" class="detail-description">{{ tender.description }}</p>
 
@@ -108,9 +99,9 @@
             <EmptyState
               icon-name="bar"
               title="Аналіз цін ще не запускався"
-              description='Натисніть "Аналіз цін", щоб порівняти позиції з магазинами.'
+              description='Натисніть "Аналізувати", щоб порівняти позиції з магазинами.'
             >
-              <AppButton @click="showAnalysis = true">Запустити аналіз</AppButton>
+              <AppButton :disabled="analysisBusy" @click="showAnalysis = true">Аналізувати</AppButton>
             </EmptyState>
           </div>
           <div v-else class="price-groups">
@@ -224,9 +215,9 @@
             v-else
             icon-name="shield"
             title="Аналіз ризиків ще не запускався"
-            description='Натисніть "Аналіз ризиків", щоб запустити перевірку.'
+            description='Натисніть "Аналізувати": ціни й ризики перевіряються разом.'
           >
-            <AppButton @click="runRiskAnalysis">Перевірити</AppButton>
+            <AppButton :disabled="analysisBusy" @click="showAnalysis = true">Аналізувати</AppButton>
           </EmptyState>
         </section>
       </AppTabs>
@@ -236,7 +227,7 @@
         <StoreSelector v-model="selectedStores" :stores="availableStores" />
         <template #footer>
           <AppButton variant="secondary" @click="showAnalysis = false">Скасувати</AppButton>
-          <AppButton :disabled="selectedStores.length === 0 || analyzing" :loading="analyzing" @click="runAnalysis">
+          <AppButton :disabled="selectedStores.length === 0 || analysisBusy" :loading="analysisBusy" data-test="start" @click="runFullAnalysis">
             Запустити аналіз
           </AppButton>
         </template>
@@ -247,7 +238,7 @@
 
     <div v-if="store.error && !tender" class="error-page">
       <p>{{ store.error }}</p>
-      <AppButton @click="$router.push('/tenders')">До списку тендерів</AppButton>
+      <AppButton @click="$router.push('/checks')">До списку перевірок</AppButton>
     </div>
   </div>
 </template>
@@ -256,6 +247,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTendersStore } from '@/stores/tenders'
+import { useGuardedRun } from '@/composables/useGuardedRun'
 import AppButton from '@/components/AppButton.vue'
 import AppLoader from '@/components/AppLoader.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -324,9 +316,9 @@ export default {
 
     const activeTab = ref('items')
     const computedTabs = computed(() => [
-      { key: 'items', label: 'Позиції', count: tender.value?.items?.length },
-      { key: 'prices', label: 'Аналіз цін' },
-      { key: 'analytics', label: 'Аналітика' },
+      { key: 'items', label: 'Огляд', count: tender.value?.items?.length },
+      { key: 'prices', label: 'Ціни' },
+      { key: 'analytics', label: 'Динаміка цін' },
       { key: 'risks', label: 'Ризики' },
     ])
 
@@ -379,9 +371,18 @@ export default {
       }).filter((g) => g.name)
     })
 
+    // E1.20: one button runs the price analysis and then the risk analysis; a second click while it runs does nothing
+    // (the automatic start after the import comes with the job queue of E1.1)
+    const { busy: analysisBusy, step: analysisStep, run: runGuarded } = useGuardedRun()
+    const analysisSteps = computed(() => (tender.value?.tender_type === 'service' ? 1 : 2))
+    const runFullAnalysis = async () => {
+      showAnalysis.value = false
+      const steps = tender.value?.tender_type === 'service' ? [runRiskAnalysis] : [runAnalysis, runRiskAnalysis]
+      await runGuarded(steps)
+    }
+
     const runAnalysis = async () => {
       analyzing.value = true
-      showAnalysis.value = false
       try {
         const result = await store.analyzeTender(Number(route.params.id), selectedStores.value)
         analysisResults.value = result
@@ -419,7 +420,7 @@ export default {
       if (!confirm('Видалити цей тендер?')) return
       try {
         await store.deleteTender(Number(route.params.id))
-        router.push('/tenders')
+        router.push('/checks')
       } catch { /* error in store */ }
     }
 
@@ -440,7 +441,7 @@ export default {
       availableStores, processedAnalysis, activeTab, computedTabs,
       priceHistory, loadingHistory, historyDays, loadPriceHistory,
       riskResult, analyzingRisks, runRiskAnalysis, riskScoreText, scoreBasis,
-      runAnalysis, handleDelete, formatPrice, formatDate,
+      runAnalysis, runFullAnalysis, analysisBusy, analysisStep, analysisSteps, handleDelete, formatPrice, formatDate,
       statusLabel, statusVariant, riskLabel, riskVariant,
       riskLevelLabel, riskBadgeVariant,
     }
@@ -459,6 +460,7 @@ export default {
 }
 
 .breadcrumb {
+  min-height: var(--touch-target);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -520,6 +522,27 @@ export default {
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+.name-cell a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+.analysis-status :deep(.loader-inline) { flex-direction: row; padding: 0; min-height: 0; }
+.analysis-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-subtle);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
 }
 
 .detail-description {

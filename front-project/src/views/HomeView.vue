@@ -1,631 +1,214 @@
 <template>
   <div class="home">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero__bg" aria-hidden="true"></div>
-      <div class="hero__content">
-        <div class="hero__chip">
-          <span class="hero__chip-dot"></span>
-          Технологія чесності
-        </div>
-        <h1 class="hero__title">
-          Порівнюйте тендерні ціни<br />
-          з реальними цінами магазинів.
-        </h1>
-        <p class="hero__subtitle">
-          checkIT аналізує закупівлі Prozorro та зіставляє позиції з ринковими
-          цінами в Rozetka, Сільпо та Епіцентрі — щоб ви бачили завищення
-          й ризики до того, як їх знайдуть інші.
-        </p>
-        <div class="hero__actions">
-          <router-link to="/register" class="btn btn--primary">
-            Розпочати
-            <AppIcon name="arrow-right" :size="14" />
-          </router-link>
-          <router-link to="/about" class="btn btn--secondary">Дізнатися більше</router-link>
-        </div>
-        <div class="hero__checks">
-          <div class="hero__check">
-            <AppIcon name="check" :size="14" class="hero__check-icon" />
-            Дані Prozorro в реальному часі
-          </div>
-          <div class="hero__check">
-            <AppIcon name="check" :size="14" class="hero__check-icon" />
-            Експорт у Excel
-          </div>
-          <div class="hero__check">
-            <AppIcon name="check" :size="14" class="hero__check-icon" />
-            API для аудиторів
-          </div>
-        </div>
-      </div>
+    <section class="home__hero">
+      <h1 class="home__title">Перевірте ціни тендера</h1>
+      <p class="home__subtitle">
+        Введіть номер закупівлі з Prozorro. checkIT імпортує позиції, порівняє ціни з ринком і покаже ознаки
+        ризику з доказами.
+      </p>
 
-      <!-- preview frame -->
-      <div class="preview">
-        <div class="preview__chrome">
-          <div class="preview__dots">
-            <span></span><span></span><span></span>
-          </div>
-          <div class="preview__url mono">checkit.app/tenders/UA-2024-03-15-012345-a</div>
-          <div class="preview__chrome-spacer"></div>
+      <form class="home__form" novalidate @submit.prevent="check">
+        <label class="home__label" for="tender-number">Номер тендера (UA-… або hex-ID)</label>
+        <div class="home__row">
+          <input
+            id="tender-number"
+            v-model="number"
+            class="app-input mono home__input"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="UA-2026-07-03-009246-a"
+            :disabled="busy"
+            data-test="number"
+          />
+          <AppButton class="home__submit" type="submit" :disabled="busy" :loading="busy" data-test="submit">
+            {{ busy ? 'Імпортуємо…' : 'Перевірити' }}
+          </AppButton>
         </div>
-        <div class="preview__body">
-          <aside class="preview__sidebar">
-            <div class="preview__nav preview__nav--active">
-              <AppIcon name="table" :size="14" />Мої тендери
-            </div>
-            <div class="preview__nav"><AppIcon name="search" :size="14" />Prozorro пошук</div>
-            <div class="preview__nav"><AppIcon name="file" :size="14" />Excel перевірка</div>
-            <div class="preview__nav"><AppIcon name="shield" :size="14" />Аналіз ризиків</div>
-          </aside>
-          <div class="preview__content">
-            <div class="preview__row">
-              <div>
-                <div class="preview__id mono">UA-2024-03-15-012345-a</div>
-                <div class="preview__title">Закупівля канцелярського приладдя для ДП «Укрзалізниця»</div>
-              </div>
-              <AppBadge variant="brand">Активний</AppBadge>
-            </div>
-            <div class="preview__stats">
-              <div class="preview__stat">
-                <div class="preview__stat-label">Сума</div>
-                <div class="preview__stat-value num">487 320 ₴</div>
-              </div>
-              <div class="preview__stat">
-                <div class="preview__stat-label">Позицій</div>
-                <div class="preview__stat-value num">42</div>
-              </div>
-              <div class="preview__stat">
-                <div class="preview__stat-label">Завищення</div>
-                <div class="preview__stat-value num up">+18.4%</div>
-              </div>
-              <div class="preview__stat">
-                <div class="preview__stat-label">Ризик</div>
-                <div class="preview__stat-value warn">Середній</div>
-              </div>
-            </div>
-            <div class="preview__table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Товар</th>
-                    <th class="num-col">Тендер</th>
-                    <th class="num-col">Ринок</th>
-                    <th class="num-col">Δ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Папір А4 80 г/м², 500 арк.</td>
-                    <td class="num num-col">189,00 ₴</td>
-                    <td class="num num-col">152,40 ₴</td>
-                    <td class="num num-col up">+24.0%</td>
-                  </tr>
-                  <tr>
-                    <td>Ручка кулькова синя</td>
-                    <td class="num num-col">12,50 ₴</td>
-                    <td class="num num-col">14,20 ₴</td>
-                    <td class="num num-col down">−12.0%</td>
-                  </tr>
-                  <tr>
-                    <td>Папка-реєстратор А4</td>
-                    <td class="num num-col">85,00 ₴</td>
-                    <td class="num num-col">72,90 ₴</td>
-                    <td class="num num-col up">+16.6%</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <p v-if="error" class="home__error" role="alert" data-test="error">{{ error }}</p>
+        <p v-else class="home__hint">Можна вставити й посилання з prozorro.gov.ua.</p>
+      </form>
+
+      <div v-if="imported" class="home__skipped" data-test="skipped-block">
+        <SkippedItemsNotice :items="imported.skipped_items || []" />
+        <AppButton class="home__open" data-test="open" @click="open(imported)">Відкрити тендер</AppButton>
       </div>
     </section>
 
-    <!-- Features -->
-    <section class="features-wrap">
-      <div class="features">
-        <article class="feature">
-          <div class="feature__icon"><AppIcon name="search" :size="18" /></div>
-          <h3 class="feature__title">Prozorro аналіз</h3>
-          <p class="feature__text">
-            Введіть ID закупівлі — система вивантажить позиції, обчислить
-            очікувану ринкову вартість і покаже діапазон відхилень.
+    <section class="home__what">
+      <h2 class="home__what-title">Що перевіряється</h2>
+      <ul class="home__cards">
+        <li class="home__card">
+          <h3>Ціни</h3>
+          <p>
+            Ціну кожної позиції порівнюємо з ринком за одиницю тендера: з урахуванням ПДВ і розміру упаковки.
           </p>
-        </article>
-        <article class="feature">
-          <div class="feature__icon"><AppIcon name="file" :size="18" /></div>
-          <h3 class="feature__title">Excel перевірка</h3>
-          <p class="feature__text">
-            Завантажте власний прайс-лист — checkIT зіставить кожну позицію
-            з актуальним ринком і поверне розшифрований звіт.
-          </p>
-        </article>
-        <article class="feature">
-          <div class="feature__icon"><AppIcon name="store" :size="18" /></div>
-          <h3 class="feature__title">Декілька магазинів</h3>
-          <p class="feature__text">
-            Rozetka, Сільпо, Епіцентр — порівняння виконується паралельно
-            з урахуванням ваги/обсягу, а не лише по назві.
-          </p>
-        </article>
-      </div>
-    </section>
-
-    <!-- How it works -->
-    <section class="steps-section">
-      <div class="steps-eyebrow">Як це працює</div>
-      <h2 class="steps-title">Три кроки від ID закупівлі до звіту аудитора.</h2>
-
-      <ol class="steps">
-        <div class="steps__line" aria-hidden="true"></div>
-        <li class="step">
-          <div class="step__num mono">01</div>
-          <h4 class="step__title">Введіть дані</h4>
-          <p class="step__text">Вкажіть ID Prozorro або завантажте Excel-прайс із позиціями.</p>
         </li>
-        <li class="step">
-          <div class="step__num mono">02</div>
-          <h4 class="step__title">Оберіть магазини</h4>
-          <p class="step__text">Виберіть джерела для звірки — від одного маркетплейсу до повного набору.</p>
+        <li class="home__card">
+          <h3>Ризик</h3>
+          <p>Бал показує, на скількох позиціях він стоїть і яку частку вартості займають позиції з тривогою.</p>
         </li>
-        <li class="step">
-          <div class="step__num mono">03</div>
-          <h4 class="step__title">Отримайте результат</h4>
-          <p class="step__text">Інтерактивний звіт з відхиленнями, ризиками й експортом у XLSX.</p>
+        <li class="home__card">
+          <h3>Документація</h3>
+          <p>Вимоги, які варто перевірити вручну, з цитатою з документа.</p>
         </li>
-      </ol>
+        <li class="home__card">
+          <h3>Докази</h3>
+          <p>До кожного числа є джерело: пропозиція магазину, її ціна, упаковка й коефіцієнт.</p>
+        </li>
+      </ul>
+      <p class="home__note">
+        Ознака ризику це підстава для перевірки, а не доказ порушення.
+        <router-link to="/method">Як ми рахуємо</router-link>
+      </p>
     </section>
   </div>
 </template>
 
 <script>
-import AppIcon from '@/components/AppIcon.vue'
-import AppBadge from '@/components/AppBadge.vue'
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { useTendersStore } from '@/stores/tenders'
+import AppButton from '@/components/AppButton.vue'
+import SkippedItemsNotice from '@/components/tenders/SkippedItemsNotice.vue'
+import { PENDING_TENDER_KEY, parseTenderNumber } from '@/utils/tenderNumber'
 
 export default {
   name: 'HomeView',
-  components: { AppIcon, AppBadge },
+  components: { AppButton, SkippedItemsNotice },
+  setup() {
+    const router = useRouter()
+    const auth = useAuthStore()
+    const store = useTendersStore()
+    const number = ref('')
+    const busy = ref(false)
+    const error = ref('')
+    const imported = ref(null)
+
+    const open = (tender) => router.push(`/tenders/${tender.id}`)
+
+    const check = async () => {
+      if (busy.value) return
+      error.value = ''
+      imported.value = null
+      const parsed = parseTenderNumber(number.value)
+      if (!parsed) {
+        error.value = 'Не схоже на номер тендера. Потрібен UA-ID (UA-2026-07-03-009246-a) або 32-символьний ID.'
+        return
+      }
+      number.value = parsed.value
+      if (!auth.isAuthenticated) {
+        // a guest signs in first; the number waits and the check continues when they are back
+        try { sessionStorage.setItem(PENDING_TENDER_KEY, parsed.value) } catch { /* storage may be blocked */ }
+        router.push('/signin')
+        return
+      }
+      busy.value = true
+      try {
+        const tender = await store.importFromProzorro(parsed.value)
+        if (tender?.skipped_items?.length) {
+          imported.value = tender // say which items were not imported, then let the user open the tender
+          return
+        }
+        open(tender)
+      } catch (err) {
+        if (err.response?.status === 409) {
+          const existing = await store.findByProzorroId(parsed.value)
+          if (existing) return open(existing)
+        }
+        error.value = err.response?.data?.detail || err.message || 'Не вдалося імпортувати тендер'
+      } finally {
+        busy.value = false
+      }
+    }
+
+    onMounted(() => {
+      let pending = null
+      try { pending = sessionStorage.getItem(PENDING_TENDER_KEY) } catch { /* storage may be blocked */ }
+      if (pending && auth.isAuthenticated) {
+        try { sessionStorage.removeItem(PENDING_TENDER_KEY) } catch { /* ignore */ }
+        number.value = pending
+        check()
+      }
+    })
+
+    return { number, busy, error, imported, check, open }
+  },
 }
 </script>
 
 <style scoped>
 .home {
-  display: flex;
-  flex-direction: column;
-}
-
-/* ===== Hero ===== */
-.hero {
-  position: relative;
-  max-width: var(--container-narrow);
-  width: 100%;
+  padding: calc(var(--header-height) + var(--space-10)) var(--space-4) var(--space-12);
+  max-width: 880px;
   margin: 0 auto;
-  padding: var(--space-20) var(--space-6) var(--space-16);
-  overflow: hidden;
 }
 
-.hero__bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgb(15 23 42 / 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(15 23 42 / 0.04) 1px, transparent 1px);
-  background-size: 56px 56px;
-  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
-}
+.home__hero { text-align: center; }
 
-[data-theme="dark"] .hero__bg {
-  background-image:
-    linear-gradient(to right, rgb(148 163 184 / 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(148 163 184 / 0.08) 1px, transparent 1px);
-}
-
-.hero__content {
-  position: relative;
-  max-width: 720px;
-}
-
-.hero__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-  background: var(--color-surface);
-  margin-bottom: var(--space-6);
-}
-
-.hero__chip-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-primary);
-}
-
-.hero__title {
-  font-size: clamp(2rem, 5vw, 3.5rem);
-  line-height: 1.05;
-  letter-spacing: var(--tracking-display);
+.home__title {
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
   font-weight: var(--font-semibold);
-  color: var(--color-heading);
-  margin-bottom: var(--space-5);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.15;
 }
 
-.hero__subtitle {
+.home__subtitle {
+  margin: var(--space-3) auto var(--space-8);
+  max-width: 620px;
   font-size: var(--text-lg);
-  line-height: 1.65;
   color: var(--color-text-secondary);
-  max-width: 640px;
-  margin-bottom: var(--space-8);
+  line-height: 1.55;
 }
 
-.hero__actions {
-  display: flex;
-  flex-wrap: wrap;
+.home__form { text-align: left; max-width: 640px; margin: 0 auto; }
+
+.home__label {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+  color: var(--color-heading);
+}
+
+.home__row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+
+.home__input { flex: 1 1 260px; min-width: 0; min-height: 44px; }
+
+.home__submit { flex: 1 1 140px; }
+
+.home__hint,
+.home__error { margin: var(--space-2) 0 0; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.home__hint { color: var(--color-text-secondary); }
+.home__error { color: var(--color-danger); }
+
+.home__skipped { max-width: 640px; margin: var(--space-4) auto 0; text-align: left; display: flex; flex-direction: column; gap: var(--space-3); }
+.home__open { align-self: flex-start; }
+
+.home__what { margin-top: var(--space-12); }
+.home__what-title { font-size: var(--text-2xl); font-weight: var(--font-semibold); margin-bottom: var(--space-4); }
+
+.home__cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--space-3);
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 44px;
-  padding: 0 var(--space-5);
-  border-radius: var(--radius-md);
-  font-size: var(--text-md);
-  font-weight: var(--font-medium);
-  text-decoration: none;
-  border: 1px solid transparent;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
-}
-
-.btn--primary {
-  background: var(--color-primary);
-  color: var(--color-white);
-  border-color: var(--color-primary);
-}
-
-.btn--primary:hover {
-  background: var(--color-primary-hover);
-  border-color: var(--color-primary-hover);
-  color: var(--color-white);
-}
-
-[data-theme="dark"] .btn--primary { color: #052e1b; }
-
-.btn--secondary {
-  background: var(--color-surface);
-  color: var(--color-text);
-  border-color: var(--color-border);
-}
-
-.btn--secondary:hover {
-  background: var(--color-bg-subtle);
-  border-color: var(--color-border-hover);
-}
-
-.hero__checks {
-  margin-top: var(--space-10);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-  font-size: var(--text-xs);
-  color: var(--color-text-secondary);
-}
-
-.hero__check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.hero__check-icon {
-  color: var(--color-primary);
-}
-
-/* ===== Preview frame ===== */
-.preview {
-  position: relative;
-  margin-top: var(--space-12);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-pop);
-}
-
-.preview__chrome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-4);
-  height: 36px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-
-.preview__dots {
-  display: flex;
-  gap: 6px;
-}
-
-.preview__dots span {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--color-slate-300);
-}
-
-[data-theme="dark"] .preview__dots span { background: var(--color-slate-700); }
-
-.preview__url {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-.preview__chrome-spacer { width: 48px; }
-
-.preview__body {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  min-height: 320px;
-}
-
-.preview__sidebar {
-  border-right: 1px solid var(--color-border);
+.home__card {
   padding: var(--space-4);
-  background: var(--color-bg-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.preview__nav {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--color-text-secondary);
-}
-
-.preview__nav--active {
-  background: var(--color-slate-100);
-  color: var(--color-heading);
-}
-
-[data-theme="dark"] .preview__nav--active { background: var(--color-slate-200); }
-
-.preview__content {
-  padding: var(--space-5);
-}
-
-.preview__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.preview__id {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-.preview__title {
-  font-size: var(--text-md);
-  font-weight: var(--font-medium);
-  color: var(--color-heading);
-  margin-top: 2px;
-}
-
-.preview__stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-3);
-}
-
-.preview__stat {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-3);
-}
-
-.preview__stat-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  color: var(--color-text-secondary);
-}
-
-.preview__stat-value {
-  margin-top: 4px;
-  font-size: var(--text-xl);
-  font-weight: var(--font-semibold);
-  color: var(--color-heading);
-}
-
-.preview__stat-value.up { color: var(--color-danger); }
-.preview__stat-value.down { color: var(--color-primary); }
-.preview__stat-value.warn { color: var(--color-warning); }
-
-.preview__table {
-  margin-top: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
-.preview__table table {
-  width: 100%;
-  font-size: var(--text-sm);
-  border-collapse: collapse;
-}
-
-.preview__table th {
-  background: var(--color-bg-subtle);
-  color: var(--color-text-secondary);
-  padding: 8px 12px;
-  text-align: left;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  font-weight: var(--font-medium);
-}
-
-.preview__table th.num-col { text-align: right; }
-
-.preview__table td {
-  padding: 8px 12px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text);
-}
-
-.preview__table td.num-col { text-align: right; }
-.preview__table td.up { color: var(--color-danger); }
-.preview__table td.down { color: var(--color-primary); }
-
-/* ===== Features ===== */
-.features-wrap {
-  max-width: var(--container-narrow);
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--space-8) var(--space-6);
-}
-
-.features {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  background: var(--color-border);
-  gap: 1px;
-}
-
-.feature {
   background: var(--color-surface);
-  padding: var(--space-8);
 }
+.home__card h3 { margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: var(--font-semibold); }
+.home__card p { margin: 0; font-size: var(--text-sm); color: var(--color-text-secondary); line-height: 1.55; }
 
-.feature__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  color: var(--color-text);
-}
-
-.feature__title {
-  margin-top: var(--space-4);
-  font-size: var(--text-lg);
-  font-weight: var(--font-semibold);
-}
-
-.feature__text {
-  margin-top: var(--space-2);
-  font-size: var(--text-base);
-  color: var(--color-text-secondary);
-  line-height: 1.65;
-}
-
-/* ===== Steps ===== */
-.steps-section {
-  max-width: var(--container-narrow);
-  width: 100%;
-  margin: 0 auto;
-  padding: var(--space-16) var(--space-6);
-}
-
-.steps-eyebrow {
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  color: var(--color-text-secondary);
-  margin-bottom: var(--space-3);
-}
-
-.steps-title {
-  font-size: clamp(1.5rem, 3vw, 2rem);
-  font-weight: var(--font-semibold);
-  letter-spacing: var(--tracking-display);
-  max-width: 640px;
-  margin-bottom: var(--space-10);
-}
-
-.steps {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-6);
-}
-
-.steps__line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 26px;
-  height: 1px;
-  background: var(--color-border);
-}
-
-.step {
-  position: relative;
-  padding-right: var(--space-5);
-}
-
-.step__num {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  font-size: var(--text-base);
-  color: var(--color-text-secondary);
-}
-
-.step__title {
-  margin-top: var(--space-4);
-  font-size: var(--text-md);
-  font-weight: var(--font-semibold);
-}
-
-.step__text {
-  margin-top: 6px;
-  font-size: var(--text-base);
-  color: var(--color-text-secondary);
-  line-height: 1.6;
-}
-
-/* ===== Responsive ===== */
-@media (max-width: 900px) {
-  .preview__body { grid-template-columns: 1fr; }
-  .preview__sidebar { display: none; }
-  .preview__stats { grid-template-columns: repeat(2, 1fr); }
-  .features { grid-template-columns: 1fr; }
-  .steps { grid-template-columns: 1fr; }
-  .steps__line { display: none; }
-}
-
-@media (max-width: 640px) {
-  .hero { padding: var(--space-10) var(--space-4) var(--space-8); }
-  .hero__actions .btn { flex: 1; justify-content: center; }
-  .features-wrap, .steps-section { padding-left: var(--space-4); padding-right: var(--space-4); }
-}
+.home__note { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--color-text-secondary); line-height: 1.55; }
+.home__note a { color: var(--color-primary); display: inline-block; padding: 12px 0; margin-left: var(--space-2); }
 </style>
