@@ -419,3 +419,25 @@ def test_an_item_without_a_unit_code_keeps_none(client_for, prozorro, market):
     prozorro["u1"] = tender_with_items("u1", [{"id": "i1", "name": "Сир", "price": 10.0}])
     [item] = client_for().post("/tenders/import/u1").json()["items"]
     assert item["unit_code"] is None
+
+
+def test_the_cpv_of_each_item_is_stored_with_its_scheme(client_for, prozorro, market):
+    serve_commas_tender(prozorro, contract=False)
+    items = client_for().post(f"/tenders/import/{hex_id(COMMAS)}").json()["items"]
+    assert [i["dk_code"] for i in items] == ["15870000-7"] * 4
+    assert all(i["extra_data"] == {"classification_scheme": "ДК021"} for i in items)
+
+
+def test_an_item_without_a_classification_has_no_cpv(client_for, prozorro, market):
+    prozorro["k1"] = tender_with_items("k1", [{"id": "i1", "name": "Сир", "price": 10.0}])
+    [item] = client_for().post("/tenders/import/k1").json()["items"]
+    assert item["dk_code"] is None and item["extra_data"] is None
+
+
+def test_each_item_keeps_its_own_cpv_in_a_mixed_tender(client_for, prozorro, market):
+    body = tender_with_items("k2", [{"id": "i1", "name": "Сир", "price": 10.0}, {"id": "i2", "name": "Фарба", "price": 20.0}])
+    body["data"]["items"][0]["classification"] = {"scheme": "ДК021", "id": "15540000-5"}
+    body["data"]["items"][1]["classification"] = {"scheme": "ДК021", "id": "44810000-1"}
+    prozorro["k2"] = body
+    items = client_for().post("/tenders/import/k2").json()["items"]
+    assert [i["dk_code"] for i in items] == ["15540000-5", "44810000-1"]
